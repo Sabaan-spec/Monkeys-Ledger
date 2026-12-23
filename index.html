@@ -11965,15 +11965,18 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   async function bonus(scopeList,pr){ pr=pr||active(); if(!pr) return null;
     var R=await rigs(), H=await hulls();
     var hull=H.filter(function(h){return h.id===pr.hullId;})[0];
-    var o={me:hull?hull.me:0, te:hull?hull.te:0, co:hull?hull.co:0, parts:[], matched:[]};
-    if(hull) o.parts.push({src:hull.n+" hull role",me:hull.me,te:hull.te,co:hull.co});
+    /* EVE applies the structure role and each rig as separate multipliers, not a sum */
+    var mM=1, tM=1, cM=1, o={parts:[], matched:[]};
+    if(hull){ mM*=(1+hull.me/100); tM*=(1+hull.te/100); cM*=(1+hull.co/100);
+      o.parts.push({src:hull.n+" hull role",me:hull.me,te:hull.te,co:hull.co}); }
     (pr.rigs||[]).forEach(function(rid){ var r=R.filter(function(x){return x.id===rid;})[0]; if(!r) return;
       if(scopeList&&scopeList.length&&scopeList.indexOf(r.sc)<0) return;
       var m=mult(r,pr.sec||"hs");
       var me=Math.round(r.me*m*100)/100, te=Math.round(r.te*m*100)/100, co=Math.round(r.co*m*100)/100;
-      o.me+=me; o.te+=te; o.co+=co; o.matched.push(r.id);
+      mM*=(1+me/100); tM*=(1+te/100); cM*=(1+co/100);
+      o.matched.push(r.id);
       o.parts.push({src:r.n+" x"+m,me:me,te:te,co:co}); });
-    o.me=Math.round(o.me*100)/100; o.te=Math.round(o.te*100)/100; o.co=Math.round(o.co*100)/100;
+    o.me=Math.round((mM-1)*10000)/100; o.te=Math.round((tM-1)*10000)/100; o.co=Math.round((cM-1)*10000)/100;
     return o; }
   window.__FAC={rigs:rigs,hulls:hulls,scopeOf:scopeOf,sizeOf:sizeOf,sizeRank:sizeRank,scopesFor:scopesFor,typeInfo:typeInfo,idForName:idForName,all:all,active:active,setActive:setActive,put:put,del:del,bonus:bonus,SEC:[["hs","High sec"],["lo","Low sec"],["ns","Null sec / WH"]]};
 })();
@@ -12360,7 +12363,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         for(var n=0;n<js.length;n++){
           var j=js[n];
           out.push({who:cname, tok:tok, act:ACT[j.activity_id]||("Activity "+j.activity_id),
-            prod:j.product_type_id||j.blueprint_type_id, bp:j.blueprint_type_id,
+            prod:j.product_type_id||j.blueprint_type_id, bp:j.blueprint_type_id, cid:cid, bpItem:j.blueprint_id,
             runs:j.runs, cost:j.cost||0, status:j.status, end:j.end_date, done:j.completed_date,
             loc:j.facility_id||j.station_id||j.blueprint_location_id, jid:j.job_id});
         }
@@ -12371,6 +12374,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       if(out[q].loc && !names[out[q].loc]) out[q].locName=await structName(out[q].loc,out[q].tok);
       else out[q].locName=names[out[q].loc]||"-";
     }
+    try{ if(window.__JOBMAT) await window.__JOBMAT.fill(out); }catch(e){}
     var rank={active:0,ready:1,paused:2,delivered:3,cancelled:4,reverted:5};
     out.sort(function(a,b){
       var ra=(rank[a.status]===undefined?9:rank[a.status]), rb=(rank[b.status]===undefined?9:rank[b.status]);
@@ -12384,17 +12388,30 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var db=PL.db();
     var p=(db&&db.projects&&db.active)?db.projects[db.active]:null;
     if(!p){ alert("Create a project in the Project Ledger first, then make it the active project."); return; }
-    if(!(Number(j.cost)>0)){ alert("This job has no install cost recorded, so there is nothing to add."); return; }
+    var fee=Number(j.cost)||0;
+    var mat=(j.mat&&!j.mat.err)?Number(j.mat.total)||0:0;
+    if(fee<=0 && mat<=0){ alert("This job has no recorded cost and no material estimate, so there is nothing to add."); return; }
     var item=(names[j.prod]||("Type "+j.prod));
     p.entries=p.entries||[];
-    var note="Industry job "+j.jid+" - "+j.act+" - "+j.runs+" run(s) - "+j.who;
-    if(p.entries.some(function(e){ return e.note===note; })){ alert("That job is already in "+p.name+"."); return; }
-    p.entries.push({id:PL.uid?PL.uid():("j"+Date.now()), ts:j.done||j.end||new Date().toISOString(),
-                    kind:"expense", item:item+" - job install fee", qty:1, unit:Number(j.cost)||0, note:note});
+    var tag="Industry job "+j.jid+" - "+j.act+" - "+j.runs+" run(s) - "+j.who;
+    if(p.entries.some(function(e){ return String(e.note).indexOf("Industry job "+j.jid+" ")===0; })){ alert("That job is already in "+p.name+"."); return; }
+    var added=[];
+    if(fee>0){
+      p.entries.push({id:PL.uid?PL.uid():("jf"+Date.now()), ts:j.done||j.end||new Date().toISOString(),
+        kind:"expense", item:item+" - job fee and facility tax", qty:1, unit:fee, note:tag});
+      added.push("fee "+isk(fee));
+    }
+    if(mat>0){
+      var mnote=tag+" - materials estimated at "+(j.mat.hub||"hub")+" prices, "+(j.mat.meSrc||"")+", "+(j.mat.fac||"");
+      p.entries.push({id:PL.uid?PL.uid():("jm"+Date.now()), ts:j.done||j.end||new Date().toISOString(),
+        kind:"expense", item:item+" - materials (estimated)", qty:1, unit:mat, note:mnote});
+      added.push("materials "+isk(mat));
+    }
     PL.save(db);
     if(PL.render) PL.render();
     paint();
-    alert("Added the install fee for "+item+" to "+p.name+"."); }
+    alert("Added "+added.join(" and ")+" for "+item+" to "+p.name+"."
+      + (mat>0&&j.mat&&j.mat.missing?"\n\nNote: "+j.mat.missing+" material(s) had no market price and were counted as zero.":"")); }
   var CSS=''
    +'#tab-jobs .jb-bar{display:flex;gap:12px;align-items:center;margin:10px 0;flex-wrap:wrap}'
    +'#tab-jobs table{width:100%;max-width:1200px;table-layout:fixed;border-collapse:collapse}'
@@ -12412,9 +12429,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div class="sec-title">Industry jobs</div>'
    +'<div class="jb-bar"><button id="jb-refresh" class="btn">Refresh</button><span id="jb-state" class="jb-note"></span></div>'
    +'<table><thead><tr>'
-   +'<th style="width:15%">Character</th><th style="width:12%">Activity</th><th style="width:22%">Product</th>'
+   +'<th style="width:15%">Character</th><th style="width:12%">Activity</th><th style="width:19%">Product</th>'
    +'<th class="r" style="width:7%">Runs</th><th style="width:18%">Facility</th><th style="width:9%">Status</th>'
-   +'<th class="r" style="width:9%">Ends</th><th class="r" style="width:8%">Fee</th></tr></thead><tbody></tbody></table>'
+   +'<th class="r" style="width:8%">Ends</th><th class="r" style="width:8%">Fee</th><th class="r" style="width:11%">Materials</th></tr></thead><tbody></tbody></table>'
    +'<div class="jb-note" id="jb-note"></div>'
    +'</div>';
   function paint(){
@@ -12428,8 +12445,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(err) msg+=(msg?"  ":"")+err;
     if(st && st.textContent!==msg) st.textContent=msg;
     var html;
-    if(state==="noauth"){ html='<tr><td colspan="8">Connect a character on the Account tab to see your industry jobs here.</td></tr>'; }
-    else if(!rows.length){ html='<tr><td colspan="8">'+(state==="loading"?"Loading...":"No jobs found.")+'</td></tr>'; }
+    if(state==="noauth"){ html='<tr><td colspan="9">Connect a character on the Account tab to see your industry jobs here.</td></tr>'; }
+    else if(!rows.length){ html='<tr><td colspan="9">'+(state==="loading"?"Loading...":"No jobs found.")+'</td></tr>'; }
     else {
       html=rows.map(function(j,i){
         var stc="st-"+(j.status||"");
@@ -12440,7 +12457,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           +"<td>"+esc(j.locName||"-")+"</td>"
           +'<td><span class="st '+stc+'">'+esc(j.status||"")+"</span></td>"
           +'<td class="r">'+esc(left(j.end))+"</td>"
-          +'<td class="r">'+(can?'<button class="btn jb-add" data-i="'+i+'" title="Add this job install fee to the active project">'+isk(j.cost)+" &rarr;</button>":isk(j.cost))+"</td></tr>";
+          +'<td class="r">'+(can?'<button class="btn jb-add" data-i="'+i+'" title="Record the fee and the estimated materials against the active project">'+isk(j.cost)+" &rarr;</button>":isk(j.cost))+"</td>"
+          +'<td class="r" title="'+esc(j.mat&&!j.mat.err?(j.mat.meSrc+" - "+j.mat.fac+" - priced at "+j.mat.hub+(j.mat.missing?" - "+j.mat.missing+" material(s) had no price":"")):"")+'">'+(j.mat&&!j.mat.err?isk(j.mat.total):"\u2014")+"</td></tr>";
       }).join("");
     }
     if(body.innerHTML!==html) body.innerHTML=html;
@@ -12572,6 +12590,98 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     CFG.forEach(function(cfg){ var t=$("tab-"+cfg.tab); if(t && !t.hidden && t.offsetParent!==null) build(cfg); });
   },800);
   window.__POLISH={build:build,cfg:CFG};
+})();
+
+</script>
+
+<script>
+/* Job materials v1 */
+
+(function(){
+  var HUBREG={jita:10000002,amarr:10000043,dodixie:10000032,rens:10000030,hek:10000042};
+  var BOMK="eveJobBomV1", TTL=2592000000;
+  function ls(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)||"null"); return v===null?d:v; }catch(e){ return d; } }
+  function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+  function r2(x){ return Math.round(x*100)/100; }
+  var bomCache=ls(BOMK,{});
+  async function bomFor(bpTypeId){
+    var k=String(bpTypeId), hit=bomCache[k];
+    if(hit && hit.t && (Date.now()-hit.t)<TTL) return hit;
+    var bp=await fetch("https://ref-data.everef.net/blueprints/"+bpTypeId).then(function(r){return r.json();}).catch(function(){return null;});
+    var acts=(bp&&bp.activities)||{};
+    var a=acts.manufacturing||acts.reaction||null;
+    var kind=acts.manufacturing?"manufacturing":(acts.reaction?"reaction":"");
+    var m=null;
+    if(a&&a.materials){ m={}; Object.keys(a.materials).forEach(function(tid){ m[tid]=Number(a.materials[tid].quantity)||0; }); }
+    var rec={t:Date.now(),m:m,kind:kind};
+    bomCache[k]=rec; save(BOMK,bomCache);
+    return rec;
+  }
+  var meCache={}, meTs={};
+  async function meMap(cid,tok){
+    if(meCache[cid] && (Date.now()-meTs[cid])<600000) return meCache[cid];
+    var out={};
+    try{
+      for(var page=1;page<=10;page++){
+        var r=await fetch("https://esi.evetech.net/latest/characters/"+cid+"/blueprints/?page="+page,{headers:{Authorization:"Bearer "+tok}});
+        if(!r.ok) break;
+        var js=await r.json();
+        js.forEach(function(b){ out[b.item_id]={me:b.material_efficiency,te:b.time_efficiency}; });
+        var pages=Number(r.headers.get("x-pages")||1);
+        if(page>=pages) break;
+      }
+    }catch(e){}
+    meCache[cid]=out; meTs[cid]=Date.now();
+    return out;
+  }
+  function hubRegion(){ var h=document.getElementById("hub"); return HUBREG[(h&&h.value)||"jita"]||10000002; }
+  function hubName(){ var h=document.getElementById("hub"); return (h&&h.value)||"jita"; }
+  async function facMul(productTypeId){
+    try{
+      if(!window.__FAC||!window.__FAC.active||!window.__FAC.active()) return {mul:1,label:"no facility profile"};
+      var info=productTypeId?await window.__FAC.typeInfo(productTypeId):null;
+      var scopes=info?window.__FAC.scopesFor(info):[];
+      var b=await window.__FAC.bonus(scopes.length?scopes:["__none__"]);
+      if(!b) return {mul:1,label:"no facility profile"};
+      return {mul:1+(b.me/100), label:(window.__FAC.active().name||"facility")+" "+b.me+"%"};
+    }catch(e){ return {mul:1,label:"facility unavailable"}; }
+  }
+  async function estimate(job){
+    if(!job||!job.bp) return null;
+    var rec=await bomFor(job.bp);
+    if(!rec||!rec.m) return {err:"no blueprint data"};
+    var isReaction=(rec.kind==="reaction");
+    var me=0, meSrc=isReaction?"reactions have no ME":"assumed ME 0 (blueprint not found)";
+    if(!isReaction && job.cid && job.tok && job.bpItem){
+      var mm=await meMap(job.cid,job.tok);
+      var hit=mm[job.bpItem];
+      if(hit){ me=Number(hit.me)||0; meSrc="ME "+me+" from your blueprint"; }
+    }
+    var fm=isReaction?{mul:1,label:"no rig bonus applied to reactions"}:await facMul(job.prod);
+    var runs=Number(job.runs)||1;
+    var ids=Object.keys(rec.m).map(Number);
+    var px={};
+    try{ px=await window.__PXFIX.market(ids,hubRegion(),24); }catch(e){ px={}; }
+    var lines=[], total=0, missing=0;
+    ids.forEach(function(tid){
+      var base=rec.m[tid];
+      var q=Math.max(runs, Math.ceil(r2(base*runs*(1-me/100)*fm.mul)));
+      var unit=Number(px[tid])||0;
+      if(!unit) missing++;
+      var sub=q*unit; total+=sub;
+      lines.push({id:tid,qty:q,unit:unit,sub:sub});
+    });
+    return {total:total, lines:lines, me:me, meSrc:meSrc, fac:fm.label, missing:missing, hub:hubName(), kind:rec.kind};
+  }
+  async function fill(rows){
+    for(var i=0;i<rows.length;i++){
+      var j=rows[i];
+      if(j.mat!==undefined) continue;
+      if(String(j.act).indexOf("Manufactur")<0 && String(j.act).indexOf("Reaction")<0){ j.mat=null; continue; }
+      try{ j.mat=await estimate(j); }catch(e){ j.mat=null; }
+    }
+  }
+  window.__JOBMAT={estimate:estimate, fill:fill, bomFor:bomFor, hubRegion:hubRegion};
 })();
 
 </script>
