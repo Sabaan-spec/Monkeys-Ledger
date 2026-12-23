@@ -6067,7 +6067,7 @@ function tagOre(){
 <script>/* Tab groups v2 */
 (function(){
   var GROUPS=[
-    {id:"ind",label:"Industry",tabs:["calc","cheapsys","tree","proj","research","invent","react","muta"]},
+    {id:"ind",label:"Industry",tabs:["calc","fac","cheapsys","tree","proj","research","invent","react","muta"]},
     {id:"mat",label:"Materials",tabs:["ore","repro","pi"]},
     {id:"acct",label:"Account",tabs:["sso"]},
     {id:"trade",label:"Trade",tabs:["arb","top","pos","plan","scan","pricecheck"]},
@@ -11870,6 +11870,316 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   setInterval(function(){ var t=document.getElementById("tab-jump"); if(t && !t.hidden && t.offsetParent!==null){ fill(); jfRow(); } },1000);
   window.__JMSHIPS={fill:fill, groups:groups, jfRow:jfRow};
 })();
+</script>
+
+<script>
+/* Facility profiles v1 — data */
+
+(function(){
+  var RIGK="eveRigIdxV2", HULLK="eveHullIdxV1", PROFK="eveFacProfV1", NAMK="eveTypeIdV1", TTL=2592000000;
+  function ls(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)||"null"); return v===null?d:v; }catch(e){ return d; } }
+  function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+  function scopeOf(grp){ var m=String(grp).match(/^Structure \w+(?: \w+)? Rig (?:M|L|XL) - (.+)$/); if(!m) return ""; return m[1].replace(/\s+(ME|TE|Efficiency|Optimization|Accelerator)$/i,"").trim(); }
+  function sizeOf(name){ var m=String(name).match(/Standup (XL|L|M)-Set/); return m?m[1]:"M"; }
+  function sizeRank(s){ return s==="XL"?4:(s==="L"?3:2); }
+  var rigP=null;
+  function rigs(){ if(rigP) return rigP;
+    var c=ls(RIGK,null);
+    if(c&&c.t&&(Date.now()-c.t)<TTL&&c.rows&&c.rows.length){ rigP=Promise.resolve(c.rows); return rigP; }
+    rigP=(async function(){
+      var cat=await fetch("https://esi.evetech.net/latest/universe/categories/66/").then(function(r){return r.json();});
+      var gs=[];
+      for(var i=0;i<cat.groups.length;i+=24){
+        var part=await Promise.all(cat.groups.slice(i,i+24).map(function(g){ return fetch("https://esi.evetech.net/latest/universe/groups/"+g+"/").then(function(r){return r.json();}).catch(function(){return null;}); }));
+        part.filter(Boolean).forEach(function(g){ if(/^Structure (Engineering|Laboratory|Reactor|Resource Processing) Rig /i.test(g.name)) gs.push(g); });
+      }
+      var jobs=[]; gs.forEach(function(g){ g.types.forEach(function(t){ jobs.push([g.name,t]); }); });
+      var rows=[];
+      for(var k=0;k<jobs.length;k+=12){
+        var got=await Promise.all(jobs.slice(k,k+12).map(function(j){ return fetch("https://ref-data.everef.net/types/"+j[1]).then(function(r){return r.json();}).then(function(ty){ return [j[0],j[1],ty]; }).catch(function(){ return null; }); }));
+        got.filter(Boolean).forEach(function(p){
+          var d=p[2].dogma_attributes||{};
+          function v(a){ return d[a]?Number(d[a].value)||0:0; }
+          var me=v(2594), te=v(2593), co=v(2595);
+          if(!me&&!te&&!co) return;
+          var nm=(p[2].name&&p[2].name.en)||"";
+          rows.push({id:p[1],n:nm,grp:p[0],sc:scopeOf(p[0]),sz:sizeOf(nm),me:me,te:te,co:co,hs:v(2355)||1,lo:v(2356)||1,ns:v(2357)||1});
+        });
+      }
+      rows.sort(function(a,b){ return a.sc===b.sc?a.n.localeCompare(b.n):a.sc.localeCompare(b.sc); });
+      save(RIGK,{t:Date.now(),rows:rows}); return rows;
+    })();
+    return rigP; }
+  var hullP=null;
+  function hulls(){ if(hullP) return hullP;
+    var c=ls(HULLK,null);
+    if(c&&c.t&&(Date.now()-c.t)<TTL&&c.rows&&c.rows.length){ hullP=Promise.resolve(c.rows); return hullP; }
+    hullP=(async function(){
+      var ids=await fetch("https://esi.evetech.net/latest/universe/ids/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(["Raitaru","Azbel","Sotiyo","Athanor","Tatara"])}).then(function(r){return r.json();});
+      var rows=[];
+      for(const it of (ids.inventory_types||[])){
+        var t=await fetch("https://ref-data.everef.net/types/"+it.id).then(function(r){return r.json();}).catch(function(){return null;});
+        if(!t) continue;
+        var d=t.dogma_attributes||{};
+        function v(a){ return d[a]?Number(d[a].value):null; }
+        function pc(x){ return x===null?0:Math.round((x-1)*1000)/10; }
+        rows.push({id:it.id,n:it.name,slots:v(1137)||3,maxSz:v(1547)||2,me:pc(v(2600)),te:pc(v(2601)),co:pc(v(2602))});
+      }
+      save(HULLK,{t:Date.now(),rows:rows}); return rows;
+    })();
+    return hullP; }
+  var SMALL=/frigate|destroyer|corvette|shuttle|interceptor|covert ops|stealth bomber|electronic attack|interdictor|expedition/i;
+  var MED=/cruiser|battlecruiser|recon|logistics|heavy assault|heavy interdiction|command ship/i;
+  var LARGE=/battleship|marauder|black ops|industrial|blockade runner|deep space transport|freighter/i;
+  var CAP=/dreadnought|carrier|supercarrier|titan|force auxiliary|capital industrial|lancer/i;
+  function scopesFor(info){
+    var cat=Number(info.cat)||0, grp=String(info.grp||""), t2=(Number(info.meta)===2), out=[];
+    if(cat===6){ if(CAP.test(grp)) out=["Capital Ship","Ship"];
+      else{ var base=SMALL.test(grp)?"Small Ship":(MED.test(grp)?"Medium Ship":(LARGE.test(grp)?"Large Ship":"")); if(base) out=[(t2?"Advanced ":"Basic ")+base,"Ship"]; } }
+    else if(cat===7) out=["Equipment","Equipment and Consumable"];
+    else if(cat===8) out=["Ammunition","Equipment and Consumable"];
+    else if(cat===18||cat===87) out=["Drone and Fighter","Equipment and Consumable"];
+    else if(cat===17) out=[/capital/i.test(grp)?"Basic Capital Component":"Advanced Component","Structure and Component"];
+    else if(cat===65||cat===66||cat===23) out=["Structure","Structure and Component"];
+    return out; }
+  var infoC={};
+  async function typeInfo(id){ if(infoC[id]) return infoC[id];
+    var t=await fetch("https://ref-data.everef.net/types/"+id).then(function(r){return r.json();}).catch(function(){return null;});
+    if(!t) return null;
+    var g=await fetch("https://ref-data.everef.net/groups/"+t.group_id).then(function(r){return r.json();}).catch(function(){return null;});
+    var o={cat:g?g.category_id:0,grp:g?((g.name&&g.name.en)||g.name):"",meta:t.meta_group_id||1,name:(t.name&&t.name.en)||""};
+    infoC[id]=o; return o; }
+  async function idForName(nm){ nm=String(nm||"").trim(); if(!nm) return 0;
+    var c=ls(NAMK,{}); if(c[nm.toLowerCase()]) return c[nm.toLowerCase()];
+    var r=await fetch("https://esi.evetech.net/latest/universe/ids/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify([nm])}).then(function(x){return x.json();}).catch(function(){return null;});
+    var hit=r&&r.inventory_types&&r.inventory_types[0]; if(!hit) return 0;
+    c[nm.toLowerCase()]=hit.id; save(NAMK,c); return hit.id; }
+  function all(){ var p=ls(PROFK,{profiles:[],active:""}); if(!p.profiles) p.profiles=[]; return p; }
+  function active(){ var p=all(); return p.profiles.filter(function(x){return x.id===p.active;})[0]||null; }
+  function setActive(id){ var p=all(); p.active=id; save(PROFK,p); }
+  function put(pr){ var p=all(),i=-1; p.profiles.forEach(function(x,n){ if(x.id===pr.id) i=n; }); if(i<0) p.profiles.push(pr); else p.profiles[i]=pr; if(!p.active) p.active=pr.id; save(PROFK,p); }
+  function del(id){ var p=all(); p.profiles=p.profiles.filter(function(x){return x.id!==id;}); if(p.active===id) p.active=p.profiles.length?p.profiles[0].id:""; save(PROFK,p); }
+  function mult(r,sec){ return sec==="ns"?(r.ns||1):(sec==="lo"?(r.lo||1):(r.hs||1)); }
+  async function bonus(scopeList,pr){ pr=pr||active(); if(!pr) return null;
+    var R=await rigs(), H=await hulls();
+    var hull=H.filter(function(h){return h.id===pr.hullId;})[0];
+    var o={me:hull?hull.me:0, te:hull?hull.te:0, co:hull?hull.co:0, parts:[], matched:[]};
+    if(hull) o.parts.push({src:hull.n+" hull role",me:hull.me,te:hull.te,co:hull.co});
+    (pr.rigs||[]).forEach(function(rid){ var r=R.filter(function(x){return x.id===rid;})[0]; if(!r) return;
+      if(scopeList&&scopeList.length&&scopeList.indexOf(r.sc)<0) return;
+      var m=mult(r,pr.sec||"hs");
+      var me=Math.round(r.me*m*100)/100, te=Math.round(r.te*m*100)/100, co=Math.round(r.co*m*100)/100;
+      o.me+=me; o.te+=te; o.co+=co; o.matched.push(r.id);
+      o.parts.push({src:r.n+" x"+m,me:me,te:te,co:co}); });
+    o.me=Math.round(o.me*100)/100; o.te=Math.round(o.te*100)/100; o.co=Math.round(o.co*100)/100;
+    return o; }
+  window.__FAC={rigs:rigs,hulls:hulls,scopeOf:scopeOf,sizeOf:sizeOf,sizeRank:sizeRank,scopesFor:scopesFor,typeInfo:typeInfo,idForName:idForName,all:all,active:active,setActive:setActive,put:put,del:del,bonus:bonus,SEC:[["hs","High sec"],["lo","Low sec"],["ns","Null sec / WH"]]};
+})();
+
+</script>
+<script>
+/* Facility profiles v1 — ui */
+
+(function(){
+  function F(){ return window.__FAC; }
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function pct(v){ return (v>0?"+":"")+(Math.round(v*100)/100)+"%"; }
+  function uid(){ return "fp"+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36); }
+  var HTML=''
+   +'<div class="panel">'
+   +'<div class="sec-title">Facility profiles</div>'
+   +'<div class="fp-bar">'
+   +'  <div class="field"><label>Profile</label><select id="fp-sel"></select></div>'
+   +'  <div class="field"><label>Name</label><input id="fp-name" type="text" placeholder="e.g. Home Raitaru"></div>'
+   +'  <div class="field"><label>Structure</label><select id="fp-hull"></select></div>'
+   +'  <div class="field"><label>System security</label><select id="fp-sec"></select></div>'
+   +'  <div class="fp-acts"><button id="fp-new" class="btn">+ New</button><button id="fp-del" class="btn">Delete</button></div>'
+   +'</div>'
+   +'<div class="fp-bar" id="fp-rigs"></div>'
+   +'<div class="fp-note" id="fp-hint">Rig choices are limited by the structure rig size. Bonuses are read live from game data and scaled by system security (x1.0 high, x1.9 low, x2.1 null/WH).</div>'
+   +'</div>'
+   +'<div class="panel">'
+   +'<div class="sec-title">What this facility gives you</div>'
+   +'<table id="fp-tab"><thead><tr><th>Applies to</th><th class="r">Material</th><th class="r">Time</th><th class="r">Job cost</th></tr></thead><tbody></tbody></table>'
+   +'<div class="fp-note" id="fp-sum"></div>'
+   +'</div>';
+  var CSS=''
+   +'#tab-fac .fp-bar{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin:10px 0}'
+   +'#tab-fac .fp-bar .field{display:flex;flex-direction:column;gap:4px;min-width:170px}'
+   +'#tab-fac .fp-bar .field label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
+   +'#tab-fac .fp-acts{display:flex;gap:8px}'
+   +'#tab-fac .fp-note{font-size:11px;opacity:.72;line-height:1.5;margin-top:8px;max-width:900px}'
+   +'#tab-fac table{width:100%;max-width:980px;table-layout:fixed;border-collapse:collapse}'
+   +'#tab-fac th,#tab-fac td{padding:9px 12px;height:40px}'
+   +'#tab-fac th.r,#tab-fac td.r{text-align:right}'
+   +'#tab-fac tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
+   +'#fp-box{display:flex;flex-direction:column;gap:4px;min-width:200px}'
+   +'#fp-box label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
+   +'#fp-apply{font-size:11px;opacity:.75;margin-top:6px}';
+  function addCss(){ if($("fp-css")) return; var s=document.createElement("style"); s.id="fp-css"; s.textContent=CSS; document.head.appendChild(s); }
+  function panels(){ return [].slice.call(document.querySelectorAll('[id^="tab-"]')); }
+  function show(){
+    panels().forEach(function(p){ p.hidden=(p.id!=="tab-fac"); });
+    [].forEach.call(document.querySelectorAll("button.tab"),function(x){
+      var on=(x.getAttribute("data-tab")==="fac");
+      if(x.classList.contains("active")!==on) x.classList.toggle("active",on); });
+    render(); }
+  function ensure(){
+    if($("tab-fac")) return true;
+    var nav=document.querySelector("nav.tabs"), host=document.querySelector("main.wrap");
+    if(!nav||!host) return false;
+    addCss();
+    var b=document.createElement("button");
+    b.className="tab"; b.setAttribute("data-tab","fac"); b.textContent="Facilities";
+    b.style.display="none"; nav.appendChild(b);
+    b.addEventListener("click",show);
+    var sec=document.createElement("section");
+    sec.id="tab-fac"; sec.hidden=true; sec.innerHTML=HTML;
+    host.appendChild(sec);
+    wire(); return true; }
+  var cache={rigs:null,hulls:null};
+  async function load(){ if(!cache.rigs) cache.rigs=await F().rigs(); if(!cache.hulls) cache.hulls=await F().hulls(); }
+  function current(){ var p=F().all(), id=$("fp-sel")?$("fp-sel").value:""; return p.profiles.filter(function(x){ return x.id===id; })[0]||null; }
+  function fillSel(){ var p=F().all(), s=$("fp-sel"); if(!s) return;
+    var want=p.active||(p.profiles[0]&&p.profiles[0].id)||"";
+    var html=p.profiles.map(function(x){ return '<option value="'+esc(x.id)+'">'+esc(x.name||"Untitled")+'</option>'; }).join("");
+    if(!p.profiles.length) html='<option value="">No profiles yet</option>';
+    if(s.innerHTML!==html) s.innerHTML=html;
+    if(s.value!==want) s.value=want; }
+  function fillHull(){ var s=$("fp-hull"); if(!s||!cache.hulls) return;
+    var html=cache.hulls.map(function(h){ return '<option value="'+h.id+'">'+esc(h.n)+'</option>'; }).join("");
+    if(s.innerHTML!==html) s.innerHTML=html; }
+  function fillSec(){ var s=$("fp-sec"); if(!s) return;
+    var html=F().SEC.map(function(p){ return '<option value="'+p[0]+'">'+esc(p[1])+'</option>'; }).join("");
+    if(s.innerHTML!==html) s.innerHTML=html; }
+  function rigOptions(maxSz,sel){
+    var by={};
+    cache.rigs.forEach(function(r){ if(F().sizeRank(r.sz)>maxSz) return; (by[r.sc]=by[r.sc]||[]).push(r); });
+    var out='<option value="">-- empty --</option>';
+    Object.keys(by).sort().forEach(function(sc){
+      out+='<optgroup label="'+esc(sc)+'">';
+      by[sc].forEach(function(r){
+        var bits=[]; if(r.me) bits.push("ME "+r.me); if(r.te) bits.push("TE "+r.te); if(r.co) bits.push("cost "+r.co);
+        out+='<option value="'+r.id+'"'+(r.id===sel?" selected":"")+'>'+esc(r.n)+" ("+bits.join(", ")+")</option>"; });
+      out+="</optgroup>"; });
+    return out; }
+  function fillRigs(){
+    var box=$("fp-rigs"), pr=current(); if(!box) return;
+    if(!pr){ if(box.innerHTML!=="") box.innerHTML=""; return; }
+    var hull=cache.hulls.filter(function(h){ return h.id===pr.hullId; })[0];
+    var slots=hull?hull.slots:3, maxSz=hull?hull.maxSz:2, html="";
+    for(var i=0;i<slots;i++){
+      html+='<div class="field" style="min-width:300px"><label>Rig slot '+(i+1)+'</label><select class="fp-rig" data-slot="'+i+'">'+rigOptions(maxSz,(pr.rigs||[])[i]||"")+'</select></div>'; }
+    if(box.innerHTML!==html) box.innerHTML=html; }
+  async function renderTable(){
+    var body=document.querySelector("#tab-fac tbody"), pr=current(); if(!body) return;
+    if(!pr){ body.innerHTML='<tr><td colspan="4">Create a profile to see what it gives you.</td></tr>'; if($("fp-sum")) $("fp-sum").textContent=""; return; }
+    var scopes=[];
+    (pr.rigs||[]).forEach(function(rid){ var r=cache.rigs.filter(function(x){ return x.id===rid; })[0]; if(r && scopes.indexOf(r.sc)<0) scopes.push(r.sc); });
+    var rows="", base=await F().bonus(["__none__"],pr);
+    for(var i=0;i<scopes.length;i++){
+      var b=await F().bonus([scopes[i]],pr);
+      rows+="<tr><td>"+esc(scopes[i])+'</td><td class="r">'+pct(b.me)+'</td><td class="r">'+pct(b.te)+'</td><td class="r">'+pct(b.co)+"</td></tr>"; }
+    rows+='<tr><td>Everything else (structure only)</td><td class="r">'+pct(base.me)+'</td><td class="r">'+pct(base.te)+'</td><td class="r">'+pct(base.co)+"</td></tr>";
+    if(body.innerHTML!==rows) body.innerHTML=rows;
+    var hull=cache.hulls.filter(function(h){ return h.id===pr.hullId; })[0];
+    var sec=(F().SEC.filter(function(s){ return s[0]===(pr.sec||"hs"); })[0]||["","High sec"])[1];
+    var txt=(hull?hull.n:"No structure")+" in "+sec+" - "+(pr.rigs||[]).filter(Boolean).length+" rig(s) fitted. Negative numbers are reductions. Material and job-cost figures feed the Manufacturing tab when this profile is active.";
+    if($("fp-sum")&&$("fp-sum").textContent!==txt) $("fp-sum").textContent=txt; }
+  async function render(){
+    if(!$("tab-fac")) return;
+    await load(); fillSel(); fillHull(); fillSec();
+    var pr=current();
+    if(pr){
+      if($("fp-name")&&document.activeElement!==$("fp-name")&&$("fp-name").value!==(pr.name||"")) $("fp-name").value=pr.name||"";
+      if($("fp-hull")&&$("fp-hull").value!==String(pr.hullId)) $("fp-hull").value=String(pr.hullId);
+      if($("fp-sec")&&$("fp-sec").value!==(pr.sec||"hs")) $("fp-sec").value=pr.sec||"hs"; }
+    fillRigs(); await renderTable(); fillPicker(); }
+  function saveP(mut){ var pr=current(); if(!pr) return; mut(pr); F().put(pr); render(); applyToManu(true); }
+  function wire(){
+    $("fp-new").addEventListener("click",function(){
+      var h=cache.hulls&&cache.hulls[0];
+      var pr={id:uid(),name:"New facility",hullId:h?h.id:0,sec:"hs",rigs:[]};
+      F().put(pr); F().setActive(pr.id); render(); applyToManu(true); });
+    $("fp-del").addEventListener("click",function(){
+      var pr=current(); if(!pr) return;
+      if(!confirm("Delete the profile "+(pr.name||"Untitled")+"?")) return;
+      F().del(pr.id); render(); applyToManu(true); });
+    $("fp-sel").addEventListener("change",function(){ F().setActive($("fp-sel").value); render(); applyToManu(true); });
+    $("fp-name").addEventListener("input",function(){ saveP(function(p){ p.name=$("fp-name").value; }); });
+    $("fp-hull").addEventListener("change",function(){ saveP(function(p){ p.hullId=Number($("fp-hull").value)||0; p.rigs=[]; }); });
+    $("fp-sec").addEventListener("change",function(){ saveP(function(p){ p.sec=$("fp-sec").value; }); });
+    $("fp-rigs").addEventListener("change",function(e){
+      var t=e.target; if(!t||!t.classList.contains("fp-rig")) return;
+      var slot=Number(t.getAttribute("data-slot"))||0, val=Number(t.value)||0;
+      saveP(function(p){ p.rigs=p.rigs||[]; while(p.rigs.length<=slot) p.rigs.push(0); p.rigs[slot]=val; }); }); }
+  function picker(){
+    var anchor=$("f-strmat"); if(!anchor) return null;
+    var box=$("fp-box"); if(box) return box;
+    addCss();
+    box=document.createElement("div"); box.id="fp-box"; box.className="field";
+    box.innerHTML='<label>Facility profile</label><select id="fp-use"></select>';
+    var host=anchor.parentNode;
+    host.parentNode.insertBefore(box,host);
+    var note=document.createElement("div"); note.id="fp-apply"; note.className="fp-note";
+    host.parentNode.appendChild(note);
+    $("fp-use").addEventListener("change",function(){ var v=$("fp-use").value; F().setActive(v==="__off__"?"":v); applyToManu(true); });
+    return box; }
+  function fillPicker(){
+    if(!picker()) return;
+    var s=$("fp-use"), p=F().all();
+    var html='<option value="__off__">Off - type bonuses by hand</option>'+p.profiles.map(function(x){ return '<option value="'+esc(x.id)+'">'+esc(x.name||"Untitled")+"</option>"; }).join("");
+    if(s.innerHTML!==html) s.innerHTML=html;
+    var want=p.active||"__off__";
+    if(s.value!==want) s.value=want; }
+  function productName(){
+    var h=document.querySelector("#tab-calc .product-head > div"); if(!h) return "";
+    var first=h.firstElementChild;
+    var t=(first?first.textContent:h.textContent)||"";
+    return t.trim().split("\n")[0].trim(); }
+  function setField(id,val){
+    var e=$(id); if(!e) return;
+    var s=(val===null||val===undefined)?"":String(val);
+    if(e.value===s) return;
+    e.value=s;
+    e.dispatchEvent(new Event("input",{bubbles:true}));
+    e.dispatchEvent(new Event("change",{bubbles:true})); }
+  var lastKey="";
+  async function applyToManu(force){
+    if(!$("f-strmat")) return;
+    fillPicker();
+    var pr=F().active(), nm=productName();
+    var key=(pr?pr.id+"|"+(pr.rigs||[]).join(",")+"|"+pr.hullId+"|"+pr.sec:"off")+"|"+nm;
+    if(!force && key===lastKey) return;
+    lastKey=key;
+    var note=$("fp-apply");
+    if(!pr){ if(note&&note.textContent!=="") note.textContent=""; return; }
+    if(!nm){ if(note) note.textContent="Pick an item to see which of this facility rigs apply."; return; }
+    var id=await F().idForName(nm);
+    var info=id?await F().typeInfo(id):null;
+    var scopes=info?F().scopesFor(info):[];
+    var b2=await F().bonus(scopes.length?scopes:["__none__"],pr);
+    if(!b2) return;
+    setField("f-strmat",Math.abs(b2.me)||"");
+    setField("f-strjob",Math.abs(b2.co)||"");
+    var hit=(b2.matched||[]).length, why;
+    if(!id) why=" - could not identify this item, so only the structure role is applied";
+    else if(!scopes.length) why=" - no rig covers this category, so only the structure role is applied";
+    else why=" - "+(hit?hit+" rig(s) cover ":"no rig covers ")+scopes[0].toLowerCase();
+    var txt=pr.name+": "+pct(b2.me)+" material, "+pct(b2.co)+" job cost"+why+".";
+    if(note&&note.textContent!==txt) note.textContent=txt; }
+  var tick=0;
+  setInterval(function(){
+    if(!ensure()) return;
+    tick++;
+    var t=$("tab-fac");
+    if(t && !t.hidden && t.offsetParent!==null) render();
+    if(tick%2===0) applyToManu(false);
+  },900);
+  window.__FACUI={render:render,show:show,apply:applyToManu};
+})();
+
 </script>
 </body>
 </html>
