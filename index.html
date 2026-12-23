@@ -12019,7 +12019,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#fp-apply{font-size:11px;opacity:.75;margin-top:6px}';
   function addCss(){ if($("fp-css")) return; var s=document.createElement("style"); s.id="fp-css"; s.textContent=CSS; document.head.appendChild(s); }
   function panels(){ return [].slice.call(document.querySelectorAll('[id^="tab-"]')); }
+  var mine=false;
   function show(){
+    mine=true;
     panels().forEach(function(p){ p.hidden=(p.id!=="tab-fac"); });
     [].forEach.call(document.querySelectorAll("button.tab"),function(x){
       var on=(x.getAttribute("data-tab")==="fac");
@@ -12169,14 +12171,22 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     else why=" - "+(hit?hit+" rig(s) cover ":"no rig covers ")+scopes[0].toLowerCase();
     var txt=pr.name+": "+pct(b2.me)+" material, "+pct(b2.co)+" job cost"+why+".";
     if(note&&note.textContent!==txt) note.textContent=txt; }
+  function guard(){
+    var t=$("tab-fac"); if(!t) return;
+    var other=panels().some(function(p){ return p.id!=="tab-fac" && !p.hidden; });
+    if(other) mine=false;
+    var want=!mine;
+    if(t.hidden!==want) t.hidden=want;
+  }
   var tick=0;
   setInterval(function(){
     if(!ensure()) return;
+    guard();
     tick++;
     var t=$("tab-fac");
     if(t && !t.hidden && t.offsetParent!==null) render();
     if(tick%2===0) applyToManu(false);
-  },900);
+  },400);
   window.__FACUI={render:render,show:show,apply:applyToManu};
 })();
 
