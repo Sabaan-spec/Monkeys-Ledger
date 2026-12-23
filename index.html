@@ -6069,7 +6069,7 @@ function tagOre(){
 <script>/* Tab groups v2 */
 (function(){
   var GROUPS=[
-    {id:"ind",label:"Industry",tabs:["calc","fac","cheapsys","tree","proj","research","invent","react","muta"]},
+    {id:"ind",label:"Industry",tabs:["calc","fac","cheapsys","tree","proj","jobs","research","invent","react","muta"]},
     {id:"mat",label:"Materials",tabs:["ore","repro","pi"]},
     {id:"acct",label:"Account",tabs:["sso"]},
     {id:"trade",label:"Trade",tabs:["arb","top","pos","plan","scan","pricecheck"]},
@@ -12285,6 +12285,208 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     return true; }
   setInterval(function(){ var t=$("tab-tree"); if(t && !t.hidden && t.offsetParent!==null) build(); },700);
   window.__BTPOL={blocked:blocked,policy:function(){return pol;},rerun:rerun,index:index};
+})();
+
+</script>
+
+<script>
+/* Industry jobs v1 */
+
+(function(){
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  var ACT={1:"Manufacturing",3:"TE research",4:"ME research",5:"Copying",7:"Reverse engineering",8:"Invention",9:"Reactions",11:"Reactions"};
+  function isk(n){ n=Number(n)||0;
+    if(n>=1e9) return (n/1e9).toFixed(2)+"B";
+    if(n>=1e6) return (n/1e6).toFixed(2)+"M";
+    if(n>=1e3) return (n/1e3).toFixed(1)+"K";
+    return String(Math.round(n)); }
+  function left(end){
+    var ms=new Date(end).getTime()-Date.now();
+    if(!isFinite(ms)) return "-";
+    var past=ms<0; ms=Math.abs(ms);
+    var d=Math.floor(ms/86400000), h=Math.floor(ms%86400000/3600000), m=Math.floor(ms%3600000/60000);
+    var s=d?(d+"d "+h+"h"):(h?(h+"h "+m+"m"):(m+"m"));
+    return past?(s+" ago"):s; }
+  var NK="eveJobNamesV1";
+  function nload(){ try{ return JSON.parse(localStorage.getItem(NK)||"{}"); }catch(e){ return {}; } }
+  function nsave(o){ try{ localStorage.setItem(NK,JSON.stringify(o)); }catch(e){} }
+  var names=nload();
+  async function resolveNames(ids){
+    var want=[...new Set(ids.filter(function(i){ return i && !names[i]; }))];
+    for(var k=0;k<want.length;k+=900){
+      var chunk=want.slice(k,k+900);
+      try{
+        var r=await fetch("https://esi.evetech.net/latest/universe/names/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(chunk)});
+        if(!r.ok) continue;
+        var j=await r.json();
+        (j||[]).forEach(function(x){ names[x.id]=x.name; });
+      }catch(e){}
+    }
+    nsave(names); }
+  async function structName(id,tok){
+    if(names[id]) return names[id];
+    try{
+      var r=await fetch("https://esi.evetech.net/latest/universe/structures/"+id+"/",{headers:{Authorization:"Bearer "+tok}});
+      if(r.ok){ var j=await r.json(); names[id]=j.name; nsave(names); return j.name; }
+    }catch(e){}
+    return "Structure "+id; }
+  var rows=[], state="idle", err="";
+  async function pull(){
+    var M=window.EVEMULTI;
+    if(!M||typeof M.accounts!=="function"){ state="noauth"; paint(); return; }
+    var accs=M.accounts()||[];
+    if(!accs.length){ state="noauth"; rows=[]; paint(); return; }
+    state="loading"; err=""; paint();
+    var out=[];
+    for(var i=0;i<accs.length;i++){
+      var acc=accs[i];
+      var cid=acc.id||acc.charId||acc.character_id||acc.cid;
+      var cname=acc.name||acc.charName||("Character "+cid);
+      if(!cid) continue;
+      var tok=null;
+      try{ tok=await M.mint(acc); }catch(e){ tok=null; }
+      if(!tok){ try{ tok=await M.mint(cid); }catch(e){ tok=null; } }
+      if(tok && typeof tok==="object") tok=tok.access_token||tok.token||null;
+      if(!tok){ err="Could not get a token for "+cname+"."; continue; }
+      try{
+        var r=await fetch("https://esi.evetech.net/latest/characters/"+cid+"/industry/jobs/?include_completed=true",{headers:{Authorization:"Bearer "+tok}});
+        if(!r.ok){ err="ESI returned "+r.status+" for "+cname; continue; }
+        var js=await r.json();
+        for(var n=0;n<js.length;n++){
+          var j=js[n];
+          out.push({who:cname, tok:tok, act:ACT[j.activity_id]||("Activity "+j.activity_id),
+            prod:j.product_type_id||j.blueprint_type_id, bp:j.blueprint_type_id,
+            runs:j.runs, cost:j.cost||0, status:j.status, end:j.end_date, done:j.completed_date,
+            loc:j.facility_id||j.station_id||j.blueprint_location_id, jid:j.job_id});
+        }
+      }catch(e){ err=String(e&&e.message||e).slice(0,120); }
+    }
+    await resolveNames(out.map(function(x){ return x.prod; }).concat(out.map(function(x){ return x.bp; })));
+    for(var q=0;q<out.length;q++){
+      if(out[q].loc && !names[out[q].loc]) out[q].locName=await structName(out[q].loc,out[q].tok);
+      else out[q].locName=names[out[q].loc]||"-";
+    }
+    var rank={active:0,ready:1,paused:2,delivered:3,cancelled:4,reverted:5};
+    out.sort(function(a,b){
+      var ra=(rank[a.status]===undefined?9:rank[a.status]), rb=(rank[b.status]===undefined?9:rank[b.status]);
+      if(ra!==rb) return ra-rb;
+      return new Date(a.end).getTime()-new Date(b.end).getTime(); });
+    rows=out; state="ok"; paint(); }
+  function attach(i){
+    var j=rows[i]; if(!j) return;
+    var PL=window.__PL;
+    if(!PL||!PL.cur){ alert("Open the Project Ledger tab and create a project first."); return; }
+    var p=PL.cur();
+    if(!p){ alert("Create a project in the Project Ledger first."); return; }
+    if(!(Number(j.cost)>0)){ alert("This job has no install cost recorded, so there is nothing to add."); return; }
+    var item=(names[j.prod]||("Type "+j.prod));
+    p.entries=p.entries||[];
+    var note="Industry job "+j.jid+" - "+j.act+" - "+j.runs+" run(s) - "+j.who;
+    if(p.entries.some(function(e){ return e.note===note; })){ alert("That job is already in "+p.name+"."); return; }
+    p.entries.push({id:PL.uid?PL.uid():("j"+Date.now()), ts:j.done||j.end||new Date().toISOString(),
+                    kind:"expense", item:item+" - job install fee", qty:1, unit:Number(j.cost)||0, note:note});
+    PL.save();
+    if(PL.render) PL.render();
+    paint();
+    alert("Added the install fee for "+item+" to "+p.name+"."); }
+  var CSS=''
+   +'#tab-jobs .jb-bar{display:flex;gap:12px;align-items:center;margin:10px 0;flex-wrap:wrap}'
+   +'#tab-jobs table{width:100%;max-width:1200px;table-layout:fixed;border-collapse:collapse}'
+   +'#tab-jobs th,#tab-jobs td{padding:8px 10px;height:40px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+   +'#tab-jobs th.r,#tab-jobs td.r{text-align:right}'
+   +'#tab-jobs tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
+   +'#tab-jobs .st{font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:3px}'
+   +'#tab-jobs .st-active{background:rgba(84,194,218,.18);color:#8fdcec}'
+   +'#tab-jobs .st-ready{background:rgba(120,215,150,.18);color:#8fe0a8}'
+   +'#tab-jobs .st-delivered{background:rgba(255,255,255,.07);opacity:.75}'
+   +'#tab-jobs .jb-note{font-size:11px;opacity:.72;line-height:1.5;margin-top:8px;max-width:900px}';
+  function addCss(){ if($("jb-css")) return; var s=document.createElement("style"); s.id="jb-css"; s.textContent=CSS; document.head.appendChild(s); }
+  var HTML=''
+   +'<div class="panel">'
+   +'<div class="sec-title">Industry jobs</div>'
+   +'<div class="jb-bar"><button id="jb-refresh" class="btn">Refresh</button><span id="jb-state" class="jb-note"></span></div>'
+   +'<table><thead><tr>'
+   +'<th style="width:15%">Character</th><th style="width:12%">Activity</th><th style="width:22%">Product</th>'
+   +'<th class="r" style="width:7%">Runs</th><th style="width:18%">Facility</th><th style="width:9%">Status</th>'
+   +'<th class="r" style="width:9%">Ends</th><th class="r" style="width:8%">Fee</th></tr></thead><tbody></tbody></table>'
+   +'<div class="jb-note" id="jb-note"></div>'
+   +'</div>';
+  function paint(){
+    var t=$("tab-jobs"); if(!t) return;
+    var body=t.querySelector("tbody"); if(!body) return;
+    var st=$("jb-state");
+    var msg = state==="loading" ? "Reading jobs from ESI..."
+            : state==="noauth"  ? "No character connected."
+            : state==="ok"      ? (rows.length+" job(s) across your characters.")
+            : "";
+    if(err) msg+=(msg?"  ":"")+err;
+    if(st && st.textContent!==msg) st.textContent=msg;
+    var html;
+    if(state==="noauth"){ html='<tr><td colspan="8">Connect a character on the Account tab to see your industry jobs here.</td></tr>'; }
+    else if(!rows.length){ html='<tr><td colspan="8">'+(state==="loading"?"Loading...":"No jobs found.")+'</td></tr>'; }
+    else {
+      html=rows.map(function(j,i){
+        var stc="st-"+(j.status||"");
+        var can=(j.status==="ready"||j.status==="delivered")&&Number(j.cost)>0;
+        return "<tr><td>"+esc(j.who)+"</td><td>"+esc(j.act)+"</td>"
+          +"<td>"+esc(names[j.prod]||("Type "+j.prod))+"</td>"
+          +'<td class="r">'+esc(j.runs)+"</td>"
+          +"<td>"+esc(j.locName||"-")+"</td>"
+          +'<td><span class="st '+stc+'">'+esc(j.status||"")+"</span></td>"
+          +'<td class="r">'+esc(left(j.end))+"</td>"
+          +'<td class="r">'+(can?'<button class="btn jb-add" data-i="'+i+'" title="Add this job install fee to the active project">'+isk(j.cost)+" &rarr;</button>":isk(j.cost))+"</td></tr>";
+      }).join("");
+    }
+    if(body.innerHTML!==html) body.innerHTML=html;
+    var note=$("jb-note");
+    var ntxt="Jobs are read live from ESI across every connected character. Use the fee button on a finished job to record its install cost against the active Project Ledger project.";
+    if(note && note.textContent!==ntxt) note.textContent=ntxt; }
+  var mine=false;
+  function panels(){ return [].slice.call(document.querySelectorAll('[id^="tab-"]')); }
+  function show(){
+    mine=true;
+    panels().forEach(function(p){ p.hidden=(p.id!=="tab-jobs"); });
+    [].forEach.call(document.querySelectorAll("button.tab"),function(x){
+      var on=(x.getAttribute("data-tab")==="jobs");
+      if(x.classList.contains("active")!==on) x.classList.toggle("active",on); });
+    paint();
+    if(state==="idle") pull(); }
+  function guard(){
+    var t=$("tab-jobs"); if(!t) return;
+    var other=panels().some(function(p){ return p.id!=="tab-jobs" && !p.hidden; });
+    if(other) mine=false;
+    var want=!mine;
+    if(t.hidden!==want) t.hidden=want; }
+  function ensure(){
+    if($("tab-jobs")) return true;
+    var nav=document.querySelector("nav.tabs"), host=document.querySelector("main.wrap");
+    if(!nav||!host) return false;
+    addCss();
+    var b=document.createElement("button");
+    b.className="tab"; b.setAttribute("data-tab","jobs"); b.textContent="Jobs";
+    b.style.display="none"; nav.appendChild(b);
+    b.addEventListener("click",show);
+    var sec=document.createElement("section");
+    sec.id="tab-jobs"; sec.hidden=true; sec.innerHTML=HTML;
+    host.appendChild(sec);
+    $("jb-refresh").addEventListener("click",function(){ pull(); });
+    sec.addEventListener("click",function(e){
+      var t2=e.target;
+      if(t2&&t2.classList&&t2.classList.contains("jb-add")) attach(Number(t2.getAttribute("data-i"))); });
+    return true; }
+  var n=0, lastPull=0;
+  setInterval(function(){
+    if(!ensure()) return;
+    guard();
+    var t=$("tab-jobs");
+    if(t && !t.hidden && t.offsetParent!==null){
+      n++;
+      if(n%3===0) paint();
+      if(Date.now()-lastPull>120000){ lastPull=Date.now(); pull(); }
+    }
+  },1000);
+  window.__JOBS={pull:pull,rows:function(){return rows;},show:show,paint:paint};
 })();
 
 </script>
