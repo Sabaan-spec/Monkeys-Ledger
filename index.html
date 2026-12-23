@@ -12393,7 +12393,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(fee<=0 && mat<=0){ alert("This job has no recorded cost and no material estimate, so there is nothing to add."); return; }
     var item=(names[j.prod]||("Type "+j.prod));
     p.entries=p.entries||[];
-    var tag="Industry job "+j.jid+" - "+j.act+" - "+j.runs+" run(s) - "+j.who;
+    var tag="Industry job "+j.jid+" - "+j.act+" x"+j.runs+" - "+j.who;
     if(p.entries.some(function(e){ return String(e.note).indexOf("Industry job "+j.jid+" ")===0; })){ alert("That job is already in "+p.name+"."); return; }
     var added=[];
     if(fee>0){
@@ -12402,7 +12402,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       added.push("fee "+isk(fee));
     }
     if(mat>0){
-      var mnote=tag+" - materials estimated at "+(j.mat.hub||"hub")+" prices, "+(j.mat.meSrc||"")+", "+(j.mat.fac||"");
+      var mnote="Industry job "+j.jid+" - materials est. @"+(j.mat.hub||"hub")+" ME"+(Number(j.mat.me)||0)+((j.mat.meSrc&&String(j.mat.meSrc).indexOf("assumed")===0)?"?":"");
       p.entries.push({id:PL.uid?PL.uid():("jm"+Date.now()), ts:j.done||j.end||new Date().toISOString(),
         kind:"expense", item:item+" - materials (estimated)", qty:1, unit:mat, note:mnote});
       added.push("materials "+isk(mat));
@@ -12532,7 +12532,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'.ex-chip:hover{background:rgba(84,194,218,.17)}'
    +'#so-out>div:nth-child(2),#so-out>div:nth-child(3),#so-out>div:nth-child(6){display:none}'
    +'#tabs-groups button.tab[data-group="acct"]:not(.active){background:transparent!important}'
-   +'#tabs-groups button.tab[data-group="acct"]:not(.active)::after{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(120,215,195,.8);margin-left:8px;vertical-align:middle}';
+   +'#tabs-groups button.tab[data-group="acct"]:not(.active)::after{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:rgba(120,215,195,.8);margin-left:8px;vertical-align:middle}'
+   /* keep the ledger delete control reachable however long the note is */
+   +'#tab-proj tbody td:last-child{position:relative;padding-right:26px;text-overflow:ellipsis}'
+   +'#tab-proj .pj-x{position:absolute;right:6px;top:50%;transform:translateY(-50%);padding:0 5px;cursor:pointer;opacity:.7;background:rgba(10,20,26,.92);border-radius:3px}'
+   +'#tab-proj .pj-x:hover{opacity:1;color:#ff8a8a}';
   if(!document.getElementById("polish-v1-css")){
     var s=document.createElement("style"); s.id="polish-v1-css"; s.textContent=CSS; document.head.appendChild(s);
   }
