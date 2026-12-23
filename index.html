@@ -12380,9 +12380,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function attach(i){
     var j=rows[i]; if(!j) return;
     var PL=window.__PL;
-    if(!PL||!PL.cur){ alert("Open the Project Ledger tab and create a project first."); return; }
-    var p=PL.cur();
-    if(!p){ alert("Create a project in the Project Ledger first."); return; }
+    if(!PL||!PL.db||!PL.save){ alert("Open the Project Ledger tab and create a project first."); return; }
+    var db=PL.db();
+    var p=(db&&db.projects&&db.active)?db.projects[db.active]:null;
+    if(!p){ alert("Create a project in the Project Ledger first, then make it the active project."); return; }
     if(!(Number(j.cost)>0)){ alert("This job has no install cost recorded, so there is nothing to add."); return; }
     var item=(names[j.prod]||("Type "+j.prod));
     p.entries=p.entries||[];
@@ -12390,7 +12391,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(p.entries.some(function(e){ return e.note===note; })){ alert("That job is already in "+p.name+"."); return; }
     p.entries.push({id:PL.uid?PL.uid():("j"+Date.now()), ts:j.done||j.end||new Date().toISOString(),
                     kind:"expense", item:item+" - job install fee", qty:1, unit:Number(j.cost)||0, note:note});
-    PL.save();
+    PL.save(db);
     if(PL.render) PL.render();
     paint();
     alert("Added the install fee for "+item+" to "+p.name+"."); }
