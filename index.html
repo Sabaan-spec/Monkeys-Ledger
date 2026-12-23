@@ -12057,7 +12057,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function fillSec(){ var s=$("fp-sec"); if(!s) return;
     var html=F().SEC.map(function(p){ return '<option value="'+p[0]+'">'+esc(p[1])+'</option>'; }).join("");
     if(s.innerHTML!==html) s.innerHTML=html; }
-  function rigOptions(maxSz,sel){
+  function rigOptions(maxSz){
     var by={};
     cache.rigs.forEach(function(r){ if(F().sizeRank(r.sz)>maxSz) return; (by[r.sc]=by[r.sc]||[]).push(r); });
     var out='<option value="">-- empty --</option>';
@@ -12065,17 +12065,21 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       out+='<optgroup label="'+esc(sc)+'">';
       by[sc].forEach(function(r){
         var bits=[]; if(r.me) bits.push("ME "+r.me); if(r.te) bits.push("TE "+r.te); if(r.co) bits.push("cost "+r.co);
-        out+='<option value="'+r.id+'"'+(r.id===sel?" selected":"")+'>'+esc(r.n)+" ("+bits.join(", ")+")</option>"; });
+        out+='<option value="'+r.id+'">'+esc(r.n)+" ("+bits.join(", ")+")</option>"; });
       out+="</optgroup>"; });
     return out; }
   function fillRigs(){
     var box=$("fp-rigs"), pr=current(); if(!box) return;
-    if(!pr){ if(box.innerHTML!=="") box.innerHTML=""; return; }
+    if(box.contains(document.activeElement)) return;
+    if(!pr){ if(box.__last!==""){ box.innerHTML=""; box.__last=""; } return; }
     var hull=cache.hulls.filter(function(h){ return h.id===pr.hullId; })[0];
     var slots=hull?hull.slots:3, maxSz=hull?hull.maxSz:2, html="";
     for(var i=0;i<slots;i++){
-      html+='<div class="field" style="min-width:300px"><label>Rig slot '+(i+1)+'</label><select class="fp-rig" data-slot="'+i+'">'+rigOptions(maxSz,(pr.rigs||[])[i]||"")+'</select></div>'; }
-    if(box.innerHTML!==html) box.innerHTML=html; }
+      html+='<div class="field" style="min-width:300px"><label>Rig slot '+(i+1)+'</label><select class="fp-rig" data-slot="'+i+'">'+rigOptions(maxSz)+'</select></div>'; }
+    if(box.__last!==html){ box.innerHTML=html; box.__last=html; }
+    [].forEach.call(box.querySelectorAll("select.fp-rig"),function(s){
+      var want=String((pr.rigs||[])[Number(s.getAttribute("data-slot"))]||"");
+      if(s.value!==want) s.value=want; }); }
   async function renderTable(){
     var body=document.querySelector("#tab-fac tbody"), pr=current(); if(!body) return;
     if(!pr){ body.innerHTML='<tr><td colspan="4">Create a profile to see what it gives you.</td></tr>'; if($("fp-sum")) $("fp-sum").textContent=""; return; }
