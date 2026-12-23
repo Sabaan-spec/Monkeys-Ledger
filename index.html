@@ -2197,7 +2197,7 @@ document.addEventListener("click",e=>{["rp-suggestions","ab-suggestions"].forEac
     }
 
     var BUNIT={}, RUNIT={};
-    function buildUnitCost(id, depth){
+    function __btBuildRaw(id, depth){
       if(BUNIT[id]!=null) return BUNIT[id];
       var it=byId[id]; if(!it||!it.materials||depth>9){ return BUNIT[id]=Infinity; }
       BUNIT[id]=Infinity;
@@ -2209,7 +2209,7 @@ document.addEventListener("click",e=>{["rp-suggestions","ab-suggestions"].forEac
       });
       return BUNIT[id]=(matCost+eiv*FEE)/(it.productQty||1);
     }
-    function reactUnitCost(id, depth){
+    function __btReactRaw(id, depth){
       if(RUNIT[id]!=null) return RUNIT[id];
       var rx=REACT[id]; if(!rx||!rx.m||depth>9){ return RUNIT[id]=Infinity; }
       RUNIT[id]=Infinity;
@@ -2220,7 +2220,9 @@ document.addEventListener("click",e=>{["rp-suggestions","ab-suggestions"].forEac
       });
       return RUNIT[id]=(matCost+eiv*FEE)/(rx.q||1);
     }
-    function chosenUnitCost(id, depth){
+    function buildUnitCost(id,depth){ if(depth>0&&window.__BTPOL&&window.__BTPOL.blocked(id)) return NaN; return __btBuildRaw(id,depth); }
+function reactUnitCost(id,depth){ if(depth>0&&window.__BTPOL&&window.__BTPOL.blocked(id)) return NaN; return __btReactRaw(id,depth); }
+function chosenUnitCost(id, depth){
       var buy=price(id);
       var b=(byId[id]&&depth<=9)?buildUnitCost(id,depth):Infinity;
       var r=(REACT[id]&&depth<=9)?reactUnitCost(id,depth):Infinity;
@@ -12188,6 +12190,101 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(tick%2===0) applyToManu(false);
   },400);
   window.__FACUI={render:render,show:show,apply:applyToManu};
+})();
+
+</script>
+
+<script>
+/* Build tree policy v1 */
+
+(function(){
+  var KEY="eveBtPolV1";
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  var CATS=[
+    {k:"react", label:"Reactions",           gids:[712,429,974,428,4096,427], rx:/composite|hybrid polymer|intermediate material|biochemical material|molecular-forged|moon material/i},
+    {k:"fuel",  label:"Fuel blocks",         gids:[1136], rx:/^fuel block$/i},
+    {k:"cap",   label:"Capital components",  gids:[873,913], rx:/capital construction component/i},
+    {k:"adv",   label:"Advanced components", gids:[334], rx:/^construction components$/i},
+    {k:"pi",    label:"Planetary materials", gids:[], rx:/refined commodities|specialized commodities|basic commodities|processed material/i},
+    {k:"tools", label:"Tools (R.A.M.)",      gids:[], rx:/^tool$/i},
+    {k:"hull",  label:"T1 hulls",            gids:[], cat:6}
+  ];
+  function def(){ return {cats:{},never:""}; }
+  function load(){ try{ var v=JSON.parse(localStorage.getItem(KEY)||"null"); return v&&v.cats?v:def(); }catch(e){ return def(); } }
+  function save(v){ try{ localStorage.setItem(KEY,JSON.stringify(v)); }catch(e){} }
+  var pol=load();
+  var MAP=null, GN={};
+  function index(){
+    if(MAP) return MAP;
+    MAP={};
+    var idx;
+    try{ idx=JSON.parse(localStorage.getItem("eveCatIdxV1")||"null"); }catch(e){ idx=null; }
+    if(!idx||!idx.groups) return MAP;
+    idx.groups.forEach(function(g){ GN[g.gid]=g.name; (g.types||[]).forEach(function(t){ MAP[t]={cat:g.cat,gid:g.gid}; }); });
+    return MAP; }
+  function gidsFor(c){
+    index();
+    var out=c.gids.slice();
+    Object.keys(GN).forEach(function(gid){ if(c.rx && c.rx.test(GN[gid]) && out.indexOf(Number(gid))<0) out.push(Number(gid)); });
+    return out; }
+  var gidCache=null;
+  function gidSets(){ if(gidCache) return gidCache; gidCache={}; CATS.forEach(function(c){ gidCache[c.k]=gidsFor(c); }); return gidCache; }
+  var neverSet={}, neverKey="";
+  function neverList(){ return String(pol.never||"").split(/[,\n]/).map(function(s){ return s.trim(); }).filter(Boolean); }
+  function resolveNever(){
+    var list=neverList(), key=list.join("|").toLowerCase();
+    if(key===neverKey) return Promise.resolve();
+    neverKey=key;
+    if(!list.length){ neverSet={}; return Promise.resolve(); }
+    return fetch("https://esi.evetech.net/latest/universe/ids/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(list)})
+      .then(function(r){ return r.json(); })
+      .then(function(j){ var s={}; ((j&&j.inventory_types)||[]).forEach(function(it){ s[it.id]=1; }); neverSet=s; })
+      .catch(function(){ neverSet={}; }); }
+  function blocked(id){
+    id=Number(id)||0; if(!id) return false;
+    var m=index()[id];
+    if(m){
+      var sets=gidSets();
+      for(var i=0;i<CATS.length;i++){
+        var c=CATS[i];
+        if(!pol.cats[c.k]) continue;
+        if(c.cat && m.cat===c.cat) return true;
+        if((sets[c.k]||[]).indexOf(m.gid)>=0) return true;
+      }
+    }
+    if(neverSet[id]) return true;
+    return false; }
+  var CSS=''
+   +'#bt-pol{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:10px 0}'
+   +'#bt-pol label.chk{display:flex;gap:6px;align-items:center;font-size:12px;cursor:pointer}'
+   +'#bt-pol .field{display:flex;flex-direction:column;gap:4px;min-width:320px;flex:1}'
+   +'#bt-pol .field label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
+   +'#bt-polnote{font-size:11px;opacity:.72;line-height:1.5;margin-top:4px;max-width:900px}';
+  function addCss(){ if($("bt-pol-css")) return; var s=document.createElement("style"); s.id="bt-pol-css"; s.textContent=CSS; document.head.appendChild(s); }
+  function rerun(){ var me=$("bt-me"); if(me){ me.dispatchEvent(new Event("input",{bubbles:true})); me.dispatchEvent(new Event("change",{bubbles:true})); } }
+  function build(){
+    if($("bt-pol")) return true;
+    var anchor=$("bt-me"); if(!anchor) return false;
+    addCss();
+    var host=anchor.closest(".panel")||anchor.parentNode.parentNode;
+    var wrap=document.createElement("div");
+    wrap.id="bt-pol";
+    wrap.innerHTML=CATS.map(function(c){ return '<label class="chk"><input type="checkbox" data-pol="'+c.k+'"'+(pol.cats[c.k]?" checked":"")+'> '+esc(c.label)+"</label>"; }).join("")
+     +'<div class="field"><label>Never build these items</label><input id="bt-never" type="text" placeholder="e.g. Nitrogen Fuel Block, Morphite" value="'+esc(pol.never||"")+'"></div>';
+    var note=document.createElement("div");
+    note.id="bt-polnote";
+    note.textContent="Ticked classes are always bought rather than built, and their sub-trees collapse. The item you searched for is never forced to buy.";
+    host.appendChild(wrap); host.appendChild(note);
+    wrap.addEventListener("change",function(e){
+      var t=e.target;
+      if(t&&t.getAttribute&&t.getAttribute("data-pol")){ pol.cats[t.getAttribute("data-pol")]=!!t.checked; save(pol); rerun(); } });
+    var nv=$("bt-never"), tm=null;
+    nv.addEventListener("input",function(){ clearTimeout(tm); tm=setTimeout(function(){ pol.never=nv.value; save(pol); resolveNever().then(rerun); },700); });
+    resolveNever();
+    return true; }
+  setInterval(function(){ var t=$("tab-tree"); if(t && !t.hidden && t.offsetParent!==null) build(); },700);
+  window.__BTPOL={blocked:blocked,policy:function(){return pol;},rerun:rerun,index:index};
 })();
 
 </script>
