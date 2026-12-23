@@ -12535,12 +12535,14 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function itemsFor(cfg){
     if(cfg.dyn==="muta"){
       var cached=window.__CHIPMUTA;
-      if(cached&&cached.length) return cached.map(function(n){ return [n,n]; });
+      if(cached&&cached.length) return cached.map(function(n){ return [String(n).replace(/\s*Mutaplasmid$/i,""),n]; });
       if(window.__MUTA&&typeof window.__MUTA.list==="function"&&!window.__CHIPMUTAQ){
         window.__CHIPMUTAQ=1;
         Promise.resolve(window.__MUTA.list()).then(function(l){
           var arr=Array.isArray(l)?l:((l&&(l.rows||l.list))||[]);
-          var ns=arr.map(function(x){ return (x&&(x.name||x.n))||""; }).filter(Boolean).slice(0,3);
+          var all=arr.map(function(x){ return (x&&(x.name||x.n))||""; }).filter(Boolean);
+          var step=Math.max(1,Math.floor(all.length/3)), ns=[];
+          for(var q=0;q<all.length && ns.length<3;q+=step) ns.push(all[q]);
           if(ns.length) window.__CHIPMUTA=ns;
         }).catch(function(){});
       }
