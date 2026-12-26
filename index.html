@@ -13011,8 +13011,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((Date.now()-LASTPOLL)/1000))+'s ago'):'')+'</div>'
       + (FEED.length?FEED.slice(0,14).map(function(f){
           var ago=Math.max(0,Math.round((now-f.t)/1000));
-          return '<div class="fl-feed-r"><span>'+esc(NAMES[f.ship]||"Ship")+'</span><em>'+esc(f.sys)+'</em><b>'+isk(f.isk)+'</b><i>'+(ago<60?(ago+"s"):(Math.round(ago/60)+"m"))+'</i></div>';
-        }).join(""):'<div class="fl-feed-r"><span>Watching the warzone...</span></div>');
+          var cls=shipClass(f.ship);
+          return '<div class="fl-feed-r"'+(f.old?' style="opacity:.6"':'')+'><span>'+(cls?('<i class="fl-badge">'+cls+'</i> '):'')+esc(NAMES[f.ship]||"Ship")+'</span><em>'+esc(f.sys)+'</em><b>'+isk(f.isk)+'</b><i>'+(ago<60?(ago+"s"):(ago<3600?(Math.round(ago/60)+"m"):(Math.round(ago/3600)+"h")))+'</i></div>';
+        }).join(""):'<div class="fl-feed-r"><span>No losses yet - press Load 24h losses to fill this in.</span></div>');
     if(el.innerHTML!==h) el.innerHTML=h;
   }
   function setLive(on){
@@ -13020,7 +13021,22 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var b=document.getElementById("fl-live");
     if(b) b.textContent=state.live?"Stop live":"Go live";
     if(liveTimer){ clearInterval(liveTimer); liveTimer=null; }
-    if(state.live){ pollLive(); liveTimer=setInterval(pollLive,60000); }
+    if(state.live){
+      if(!FEED.length && state.dmd && state.dmd.bySys){
+        var byId={}; state.rows.forEach(function(x){ byId[x.id]=x.name; });
+        var seed=[];
+        Object.keys(state.dmd.bySys).forEach(function(sid){
+          ((state.dmd.bySys[sid].kills)||[]).forEach(function(k){
+            seed.push({t:k.t, sys:byId[sid]||("System "+sid), ship:k.ship, isk:k.isk, old:true}); }); });
+        seed.sort(function(a,b){ return b.t-a.t; });
+        FEED=seed.slice(0,25);
+        var need=[...new Set(FEED.map(function(f){return f.ship;}).filter(function(t){ return t&&!NAMES[t]; }))].slice(0,50);
+        if(need.length) fetch("https://esi.evetech.net/latest/universe/names/",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify(need)})
+          .then(function(x){return x.json();}).then(function(j){ (j||[]).forEach(function(x){ NAMES[x.id]=x.name; }); drawFeed(); }).catch(function(){});
+      }
+      pollLive(); liveTimer=setInterval(pollLive,60000);
+    }
     else { PULSE=[]; drawPulses(); }
     drawFeed();
   }
