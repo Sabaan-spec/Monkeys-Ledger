@@ -13057,13 +13057,17 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       /* shock ring from the freshest kill */
       h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+6+na*44).toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-opacity="'+(0.8*(1-na)).toFixed(2)+'" stroke-width="2" vector-effect="non-scaling-stroke"/>';
       h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+3+na*22).toFixed(1)+'" fill="none" stroke="#ffd1d1" stroke-opacity="'+(0.45*(1-na)).toFixed(2)+'" stroke-width="1.2" vector-effect="non-scaling-stroke"/>';
-      /* one category bracket per kill, arranged around the system */
-      var ring=base+16, n=Math.max(3,list.length);
-      list.forEach(function(p,ix){
-        var a=(-Math.PI/2)+(ix*2*Math.PI/n);
+      /* one category bracket per kill, in a ring that keeps a constant screen size */
+      var k=(typeof VIEW!=="undefined"&&VIEW.k)?VIEW.k:1;
+      var px=17/k, ring=base+(19/k), show=list.slice(-6), n=Math.max(4,show.length);
+      show.forEach(function(p,ix){
+        /* start at the bottom so the system label above stays clear */
+        var a=(Math.PI/2)+(ix*2*Math.PI/n);
         var pa=(now-p.t)/LIFE;
         var cat=p.cat||"frigate";
-        h+='<g data-kill="'+(p.id||"")+'" style="cursor:pointer">'+glyphAt(cat, c.x+Math.cos(a)*ring, c.y+Math.sin(a)*ring, 1.2, Math.max(0,1-pa*0.85), "#ffd1d1")+"</g>";
+        var fresh=(now-p.t)<6000;
+        h+='<g data-kill="'+(p.id||"")+'" style="cursor:pointer">'
+          + glyphAt(cat, c.x+Math.cos(a)*ring, c.y+Math.sin(a)*ring, px, Math.max(0.15,1-pa*0.8), fresh?"#ffd98a":"#dfeaf2")+"</g>";
       });
     });
     if(g.innerHTML!==h) g.innerHTML=h;
@@ -13156,7 +13160,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         +'<span class="ksys">'+esc(f.sys)+" \u00b7 "+ago(f.t)+"</span></div>"
         + who
         +'<div class="fl-feed-isk">'+isk(f.isk)+"</div>"
-        + (cat?('<div class="fl-feed-cat">'+'<svg viewBox="0 0 16 16" width="15" height="15" stroke="#ffd1d1" fill="none" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round">'+(GLYPH[cat]||"")+"</svg></div>"):"")
+        + (cat?('<div class="fl-feed-cat" title="killer hull class">'+'<svg viewBox="0 0 24 24" width="17" height="17" stroke="#cfe0ea" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">'+(GLYPH[cat]||"")+"</svg></div>"):"")
         +"</div>"; }).join("");
     if(el.innerHTML!==h) el.innerHTML=h;
   }
@@ -13194,23 +13198,27 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 
   /* EVE overview bracket per ship category, drawn in a 16x16 box */
   var GLYPH={
-    rookie:'<path d="M3.5,10.5 L8,5.5 L12.5,10.5"/>',
-    shuttle:'<path d="M3,8.5 q2.3,-3.2 4.6,0 q2.3,3.2 4.6,0"/>',
-    frigate:'<path d="M8,4 L12.6,11.6 L3.4,11.6 Z"/>',
-    destroyer:'<path d="M3.2,11.6 L5.6,5.6 L10.4,5.6 L12.8,11.6 Z"/>',
-    cruiser:'<path d="M8,3.6 L12.6,8 L12.6,11.8 L3.4,11.8 L3.4,8 Z"/>',
-    battlecruiser:'<path d="M8,3 L12.8,7.4 L12.8,12 L3.2,12 L3.2,7.4 Z M5.6,12 L5.6,9.4 L10.4,9.4 L10.4,12"/>',
-    battleship:'<path d="M8,2.8 L12.8,7.2 L12.8,12 L3.2,12 L3.2,7.2 Z M8,2.8 L8,7.2 M3.2,7.2 L12.8,7.2"/>',
-    carrier:'<path d="M8,2.6 L13.4,8 L8,13.4 L2.6,8 Z"/>',
-    dreadnought:'<path d="M5.2,4.2 L10.8,4.2 L13.4,8 L8,13.6 L2.6,8 Z"/>',
-    titan:'<circle cx="8" cy="8" r="5.4"/><path d="M8,3.4 L8,12.6 M4,5.7 L12,10.3 M12,5.7 L4,10.3"/>',
-    miningfrigate:'<rect x="4.6" y="6.2" width="6.8" height="3.6" rx="1.8"/>',
-    miningbarge:'<rect x="3.4" y="5.6" width="9.2" height="4.8" rx="2.4"/>',
-    industrial:'<rect x="2.8" y="5.2" width="10.4" height="5.6" rx="2"/>',
-    capitalindustrial:'<rect x="3.2" y="5.2" width="9.6" height="5.6" rx="2"/><path d="M3.2,8 L1.4,8 M12.8,8 L14.6,8"/>',
-    freighter:'<rect x="2.6" y="5" width="10.8" height="6" rx="2.2"/><path d="M2.6,8 L13.4,8"/>',
-    capsule:'<circle cx="8" cy="8" r="2"/>'
+    rookie:'<path d="M6.5,14 L12,8.5 L17.5,14"/>',
+    shuttle:'<path d="M5.5,12.6 q3.25,-4.2 6.5,0 q3.25,4.2 6.5,0"/>',
+    frigate:'<path d="M12,7.4 L16.8,16 L7.2,16 Z"/>',
+    destroyer:'<path d="M9.2,8.6 L14.8,8.6 L17.6,16 L6.4,16 Z"/>',
+    cruiser:'<path d="M12,6.4 L17.6,11.2 L17.6,16.4 L6.4,16.4 L6.4,11.2 Z"/>',
+    battlecruiser:'<path d="M12,5.6 L18,10.8 L18,17 L6,17 L6,10.8 Z M12,5.6 L12,10.8"/>',
+    battleship:'<path d="M12,5 L18.4,10.4 L18.4,17.4 L5.6,17.4 L5.6,10.4 Z M5.6,10.4 L18.4,10.4"/>',
+    carrier:'<path d="M12,5 L19,12 L12,19 L5,12 Z"/>',
+    dreadnought:'<path d="M8.4,6.8 L15.6,6.8 L19.4,12 L12,19.2 L4.6,12 Z"/>',
+    titan:'<circle cx="12" cy="12" r="6.6"/><path d="M12,5.4 L12,18.6 M6.3,8.7 L17.7,15.3 M17.7,8.7 L6.3,15.3"/>',
+    miningfrigate:'<rect x="8" y="10.2" width="8" height="3.6" rx="1.8"/>',
+    miningbarge:'<rect x="6.6" y="9.4" width="10.8" height="5.2" rx="2.6"/>',
+    industrial:'<rect x="5.4" y="9" width="13.2" height="6" rx="3"/>',
+    capitalindustrial:'<rect x="6.6" y="9" width="10.8" height="6" rx="3"/><path d="M6.6,12 L3.4,12 M17.4,12 L20.6,12"/>',
+    freighter:'<rect x="5.2" y="8.8" width="13.6" height="6.4" rx="3.2"/><path d="M5.2,12 L18.8,12"/>',
+    capsule:'<circle cx="12" cy="12" r="2.6"/>'
   };
+  /* EVE draws bigger brackets for bigger hulls */
+  var GSIZE={capsule:0.62,rookie:0.74,shuttle:0.74,frigate:0.8,miningfrigate:0.78,destroyer:0.88,
+    miningbarge:0.9,cruiser:0.98,industrial:0.98,battlecruiser:1.06,battleship:1.12,
+    capitalindustrial:1.14,freighter:1.16,carrier:1.2,dreadnought:1.26,titan:1.36};
   var CATRX=[
     [/capsule|pod$/i,"capsule"],
     [/corvette|rookie/i,"rookie"],
@@ -13237,12 +13245,15 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     for(var i=0;i<CATRX.length;i++){ if(CATRX[i][0].test(gn)) return CATRX[i][1]; }
     return "";
   }
-  function glyphAt(cat,x,y,scale,op,col){
+  function glyphAt(cat,x,y,px,op,col){
     var g=GLYPH[cat]; if(!g) return "";
-    var s=(scale||1)/16;
-    return '<g class="fl-glyph" transform="translate('+(x-8*(scale||1)).toFixed(1)+','+(y-8*(scale||1)).toFixed(1)+') scale('+(scale||1).toFixed(2)+')" '
-      + 'opacity="'+op.toFixed(2)+'" stroke="'+(col||"#ffd1d1")+'" fill="none" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round">'+g+"</g>";
+    var s=(px*(GSIZE[cat]||1))/24;
+    var t='translate('+(x-12*s).toFixed(2)+','+(y-12*s).toFixed(2)+') scale('+s.toFixed(4)+')';
+    return '<g transform="'+t+'" opacity="'+op.toFixed(2)+'" fill="none" stroke-linejoin="round" stroke-linecap="round">'
+      + '<g class="fl-glyph-halo" stroke="#060d13" stroke-width="4.5" stroke-opacity=".85">'+g+"</g>"
+      + '<g class="fl-glyph" stroke="'+(col||"#dfeaf2")+'" stroke-width="1.9">'+g+"</g></g>";
   }
+
   var GIDX=null;
   function shipClass(tid){
     if(!tid) return "";
