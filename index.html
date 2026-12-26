@@ -12840,7 +12840,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     try{
       var regs=regionsFor();
       for(var i=0;i<regs.length;i++){
-        var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/86400/")
+        var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/86400/",{cache:"no-store"})
           .then(function(r){return r.json();}).catch(function(){return [];});
         var ze=zkErr(arr); if(ze) ZKWARN=ze;
         zkArr(arr).forEach(function(k){
@@ -13277,19 +13277,22 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     state.rows.forEach(function(r){
       if(w==="region"||w==="system"||w==="all"||wzOf(r)===w) inWz[r.id]=r; });
     var fresh=0;
-    DIAG={regions:regs.length,ok:0,raw:0,inwz:0,fresh:0};
+    DIAG={regions:regs.length,ok:0,raw:0,inwz:0,fresh:0,seen:0};
     for(var i=0;i<regs.length;i++){
       if(!state.live) return;
-      var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/3600/")
+      var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/",{cache:"no-store"})
         .then(function(r){return r.json();}).catch(function(){return [];});
       if(Array.isArray(arr)) DIAG.ok++; else { var ze=zkErr(arr); if(ze) ZKWARN=ze; }
       zkArr(arr).forEach(function(k){
         if(!k) return;
+        var age=Date.now()-(Date.parse(k.killmail_time)||0);
+        if(age>3600000) return;
         DIAG.raw++;
-        var id=k.killmail_id; if(!id||SEEN[id]) return;
-        SEEN[id]=1;
         var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
         DIAG.inwz++;
+        var id=k.killmail_id; if(!id) return;
+        if(SEEN[id]){ DIAG.seen++; return; }
+        SEEN[id]=1;
         fresh++;
         var fin=null;
         ((k.attackers)||[]).forEach(function(a){ if(a&&a.final_blow) fin=a; });
@@ -13341,7 +13344,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       return f?'<i class="kt kt-pi">PIRATE KILL</i>':'<i class="kt kt-nn">KILL</i>';
     }
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((now-LASTPOLL)/1000))+'s ago'):'')+'</div>'
-      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.<br>Last check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in scope, '+DIAG.fresh+' new.</div>';
+      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.<br>Last check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in scope, '+DIAG.fresh+' new'+(DIAG.seen?(', '+DIAG.seen+' already listed'):'')+'.</div>';
     if(!FEED.length){ h+='<div class="fl-feed-r"><span>No losses yet - press Load 24h losses to fill this in.</span></div>'; }
     else h+=FEED.slice(0,14).map(function(f){
       var cat=f.cat||shipCat(f.agg||f.ship);
