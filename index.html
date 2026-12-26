@@ -12698,7 +12698,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   var MIL={500001:"Caldari",500002:"Minmatar",500003:"Amarr",500004:"Gallente"};
   var WZ={am:{f:[500003,500002],r:[10000030,10000036,10000038,10000042]},
           cg:{f:[500001,500004],r:[10000033,10000048,10000064,10000068,10000069]}};
-  var FCOL={500001:"#7fc8e8",500002:"#e0a85c",500003:"#e8d58a",500004:"#8fd9b6"};
+  var FCOL={500001:"#4aa3e8",500002:"#e5523f",500003:"#f2c230",500004:"#39c07a"};
+  var SCOL={uncontested:"#8fa3ad",contested:"#ffb84d",vulnerable:"#ff4d6d"};
   var HUBREG={jita:10000002,amarr:10000043,dodixie:10000032,rens:10000030,hek:10000042};
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
@@ -12908,7 +12909,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           +'<td class="fl-sys">'+esc(r.name)+(flipped?' <span class="fl-flag" title="Flipped from its original owner">\u25cf</span>':"")+"</td>"
           +'<td class="r" style="color:'+secCol+'">'+secTxt+"</td>"
           +"<td>"+esc(r.region)+"</td>"
-          +'<td style="color:'+col+'">'+esc(MIL[r.occ]||r.occ)+"</td>"
+          +'<td><span class="fl-mil" style="color:'+col+';background:'+col+'22;border-color:'+col+'55">'+esc(MIL[r.occ]||r.occ)+"</span></td>"
           +'<td class="r">'+(r.vpMax?pct(r.contest):"-")+"</td>"
           +"<td>"+(r.vpMax?bar(r.contest,col):"")+"</td>"
           +"<td>"+(r.front?'<span class="fl-front" title="Borders '+esc(r.touching.map(function(f){return MIL[f]||f;}).join(", "))+' space">front</span>':"")+"</td>"
@@ -13154,10 +13155,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         +(d?(" - "+n0(d.n)+" lost, "+isk(d.isk)+" ISK"):"")
         +(m?(" - local "+n0(Math.round(m.price))+" ISK"):"");
       var g='<g class="fl-node'+(state.sel===r.id?" fl-on":"")+'" data-id="'+r.id+'"><title>'+esc(tip)+"</title>";
-      g+='<circle class="fl-halo" cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+5).toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.04+0.12*Math.min(1,r.contest)).toFixed(3)+'"/>';
-      g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+rad.toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.3+0.6*Math.min(1,r.contest)).toFixed(2)+'" stroke="'+(r.front?"#ff9f9f":"rgba(255,255,255,.3)")+'" stroke-width="'+(r.front?1.8:0.9)+'" vector-effect="non-scaling-stroke"/>';
+      g+='<circle class="fl-halo" cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+5).toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.03+0.22*Math.min(1,r.contest)).toFixed(3)+'"/>';
+      g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+rad.toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.18+0.8*Math.min(1,r.contest)).toFixed(2)+'" stroke="'+(r.front?"#ff9f9f":"rgba(255,255,255,.3)")+'" stroke-width="'+(r.front?1.8:0.9)+'" vector-effect="non-scaling-stroke"/>';
       if(r.contest>0.005) g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+4).toFixed(1)+'" fill="none" stroke="#ffd98a" stroke-width="2.6" pathLength="100" stroke-dasharray="'+(r.contest*100).toFixed(1)+' 100" transform="rotate(-90 '+c.x.toFixed(1)+" "+c.y.toFixed(1)+')" vector-effect="non-scaling-stroke"/>';
-      if(m) g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+8).toFixed(1)+'" fill="none" stroke="#8fe0a8" stroke-opacity=".7" stroke-width="1.4" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>';
+      if(r.st==="vulnerable") g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+9).toFixed(1)+'" fill="none" stroke="#ff4d6d" stroke-width="2.4" vector-effect="non-scaling-stroke"/>';
+      if(m) g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+(r.st==="vulnerable"?13:8)).toFixed(1)+'" fill="none" stroke="#8fe0a8" stroke-opacity=".75" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>';
       if(state.sel===r.id) g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+13).toFixed(1)+'" fill="none" stroke="#fff" stroke-width="1.4" vector-effect="non-scaling-stroke"/>';
       g+='<text class="fl-lbl" x="'+c.x.toFixed(1)+'" y="'+(c.y-rad-7).toFixed(1)+'" text-anchor="middle">'+esc(r.name)+"</text>";
       if(r.contest>=0.10||state.sel===r.id) g+='<text class="fl-lbl2" x="'+(c.x+rad+6).toFixed(1)+'" y="'+(c.y+4).toFixed(1)+'">'+pct(r.contest)+"</text>";
@@ -13170,7 +13172,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       +'<g id="fl-pulses"></g>'
       +"</g></svg>"
       +'<div class="fl-zoom"><button type="button" data-z="out">-</button><span id="fl-zoomlbl">1.0x</span><button type="button" data-z="in">+</button><button type="button" data-z="reset">reset</button></div>'
-      +'<div class="fl-legend"><span><i class="k-am"></i>Amarr</span><span><i class="k-mn"></i>Minmatar</span><span><i class="k-ca"></i>Caldari</span><span><i class="k-ga"></i>Gallente</span>'
+      +'<div class="fl-legend"><span><i class="k-am"></i>Amarr</span><span><i class="k-mn"></i>Minmatar</span><span><i class="k-ca"></i>Caldari</span><span><i class="k-ga"></i>Gallente</span><span><i class="k-vuln"></i>vulnerable</span>'
       +'<span><i class="k-front"></i>front line</span><span><i class="k-vp"></i>contest</span><span><i class="k-mk"></i>sells your item</span></div>'
       +'<div id="fl-feed" class="fl-feedbox"></div></div>'
       +'<div class="fl-note">Node size is 24h losses, fill strength is how contested, the amber arc is victory-point progress, a red outline and dashed red links mark the front line, a green dashed ring means your chosen item is on sale there. Scroll to zoom, drag to pan, click a node to pin it in the table.</div>';
@@ -13187,6 +13189,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
    +'#tab-frontline tbody tr.fl-sel{background:rgba(84,194,218,.14)}'
    +'#tab-frontline .fl-sys{font-weight:600}'
+   +'#tab-frontline .fl-mil{display:inline-block;padding:2px 8px;border-radius:3px;border:1px solid;font-size:11px;font-weight:600}'
    +'#tab-frontline .fl-front{font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:2px 6px;border-radius:3px;background:rgba(239,138,138,.16);color:#ff9f9f}'
    +'#tab-frontline .fl-flag{font-size:9px;opacity:.55;margin-left:2px}'
    +'#tab-frontline .fl-bar2{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}'
@@ -13219,8 +13222,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-legend{position:absolute;top:10px;left:12px;display:flex;flex-direction:column;gap:3px;background:rgba(8,16,22,.75);border:1px solid rgba(132,196,218,.22);border-radius:4px;padding:7px 10px;font-size:11px;opacity:.9}'
    +'#tab-frontline .fl-legend span{display:flex;gap:7px;align-items:center}'
    +'#tab-frontline .fl-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}'
-   +'#tab-frontline .fl-legend i.k-am{background:#e8d58a}#tab-frontline .fl-legend i.k-mn{background:#e0a85c}'
-   +'#tab-frontline .fl-legend i.k-ca{background:#7fc8e8}#tab-frontline .fl-legend i.k-ga{background:#8fd9b6}'
+   +'#tab-frontline .fl-legend i.k-am{background:#f2c230}#tab-frontline .fl-legend i.k-mn{background:#e5523f}'
+   +'#tab-frontline .fl-legend i.k-ca{background:#4aa3e8}#tab-frontline .fl-legend i.k-ga{background:#39c07a}'
+   +'#tab-frontline .fl-legend i.k-vuln{background:none;border:2px solid #ff4d6d}'
    +'#tab-frontline .fl-legend i.k-front{background:none;border:1.5px solid #ff9f9f}'
    +'#tab-frontline .fl-legend i.k-vp{background:none;border:2px solid #ffd98a}'
    +'#tab-frontline .fl-legend i.k-mk{background:none;border:1.5px dashed #8fe0a8}'
@@ -13243,7 +13247,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-drow{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;font-size:12px;padding:2px 0}'
    +'#tab-frontline .fl-dkills{margin-top:16px;max-width:560px}'
    +'#tab-frontline .fl-st{font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}'
-   +'#tab-frontline .fl-contested{color:#e8c87a}#tab-frontline .fl-vulnerable{color:#ef8a8a}'
+   +'#tab-frontline .fl-st{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;letter-spacing:.06em;text-transform:uppercase}'
+   +'#tab-frontline .fl-uncontested{color:#8fa3ad;background:rgba(143,163,173,.12)}'
+   +'#tab-frontline .fl-contested{color:#ffb84d;background:rgba(255,184,77,.16)}'
+   +'#tab-frontline .fl-vulnerable{color:#ff4d6d;background:rgba(255,77,109,.2);font-weight:700}'
    +'#tab-frontline tbody tr{cursor:pointer}'
    ;
   var HTML=''
