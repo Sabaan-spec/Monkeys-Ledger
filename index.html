@@ -12790,7 +12790,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   async function load(force){
     var cached=ls(KEY,null);
     if(!force && cached && cached.ts && (Date.now()-cached.ts)<TTL && cached.rows && cached.rows.length){
-      state.rows=cached.rows; state.stats=cached.stats||[]; state.ts=cached.ts; paint(); return; }
+      state.rows=cached.rows; state.stats=cached.stats||[]; state.ts=cached.ts;
+      try{ snapshot(state.rows); HC=null; }catch(e){}
+      paint(); return; }
     state.loading=true; state.err=""; paint();
     try{
       var res=await Promise.all([
