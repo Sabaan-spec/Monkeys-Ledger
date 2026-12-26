@@ -13046,9 +13046,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       var age=(now-p.t)/60000;
       var r=8+age*46;
       var cls=p.cls||"";
+      var r2=6+age*26;
       return '<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-opacity="'+(0.85*(1-age)).toFixed(2)+'" stroke-width="2" vector-effect="non-scaling-stroke"/>'
         +'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="4" fill="#ff8a8a" fill-opacity="'+(0.9*(1-age)).toFixed(2)+'"/>'
-        +(cls?('<text class="fl-cls" x="'+(c.x+10).toFixed(1)+'" y="'+(c.y-10).toFixed(1)+'" fill-opacity="'+(1-age).toFixed(2)+'">'+cls+'</text>'):'');
+        +'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+r2.toFixed(1)+'" fill="none" stroke="#ffd1d1" stroke-opacity="'+(0.5*(1-age)).toFixed(2)+'" stroke-width="1.2" vector-effect="non-scaling-stroke"/>'
+        +(cls?('<text class="fl-cls" x="'+(c.x+11).toFixed(1)+'" y="'+(c.y-11).toFixed(1)+'" fill-opacity="'+Math.max(0,1-age*1.3).toFixed(2)+'">'+cls+'</text>'):'');
     }).join("");
     if(g.innerHTML!==h) g.innerHTML=h;
   }
@@ -13068,8 +13070,14 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         SEEN[id]=1;
         var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
         fresh++;
-        PULSE.push({sys:sid,t:Date.now(),cls:shipClass((k.victim&&k.victim.ship_type_id)||0)});
-        FEED.unshift({t:Date.now(), sys:inWz[sid].name, ship:k.victim&&k.victim.ship_type_id,
+        var fin=null;
+        ((k.attackers)||[]).forEach(function(a){ if(a&&a.final_blow) fin=a; });
+        if(!fin && k.attackers && k.attackers.length){
+          fin=k.attackers.slice().sort(function(x,y){ return (y.damage_done||0)-(x.damage_done||0); })[0]; }
+        var aggShip=(fin&&fin.ship_type_id)||0;
+        var aggCls=shipClass(aggShip)||shipClass((k.victim&&k.victim.ship_type_id)||0);
+        PULSE.push({sys:sid,t:Date.now(),cls:aggCls,agg:aggShip,vic:(k.victim&&k.victim.ship_type_id)||0});
+        FEED.unshift({t:Date.now(), sys:inWz[sid].name, ship:(k.victim&&k.victim.ship_type_id)||0, agg:aggShip,
           isk:(k.zkb&&k.zkb.totalValue)||0, fac:k.victim&&k.victim.faction_id});
         if(state.dmd&&state.dmd.bySys){ var b=state.dmd.bySys[sid]||(state.dmd.bySys[sid]={n:0,isk:0,npc:0,kills:[]});
           b.n++; b.isk+=(k.zkb&&k.zkb.totalValue)||0; state.dmd.n++; state.dmd.total+=(k.zkb&&k.zkb.totalValue)||0;
@@ -13079,7 +13087,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     LASTPOLL=Date.now();
     FEED=FEED.slice(0,40);
     if(fresh){
-      var need=FEED.filter(function(f){ return f.ship && !NAMES[f.ship]; }).map(function(f){ return f.ship; });
+      var need=[];
+      FEED.forEach(function(f){ if(f.ship&&!NAMES[f.ship]) need.push(f.ship); if(f.agg&&!NAMES[f.agg]) need.push(f.agg); });
       need=[...new Set(need)].slice(0,50);
       if(need.length){
         var nm=await fetch("https://esi.evetech.net/latest/universe/names/",{method:"POST",
@@ -13098,8 +13107,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((Date.now()-LASTPOLL)/1000))+'s ago'):'')+'</div>'
       + (FEED.length?FEED.slice(0,14).map(function(f){
           var ago=Math.max(0,Math.round((now-f.t)/1000));
-          var cls=shipClass(f.ship);
-          return '<div class="fl-feed-r"'+(f.old?' style="opacity:.6"':'')+'><span>'+(cls?('<i class="fl-badge">'+cls+'</i> '):'')+esc(NAMES[f.ship]||"Ship")+'</span><em>'+esc(f.sys)+'</em><b>'+isk(f.isk)+'</b><i>'+(ago<60?(ago+"s"):(ago<3600?(Math.round(ago/60)+"m"):(Math.round(ago/3600)+"h")))+'</i></div>';
+          var cls=shipClass(f.agg||f.ship);
+          return '<div class="fl-feed-r"'+(f.old?' style="opacity:.6"':'')+'><span>'+(cls?('<i class="fl-badge" title="killer hull class">'+cls+'</i> '):'')+esc(NAMES[f.ship]||"Ship")+'</span><em>'+esc(f.sys)+'</em><b>'+isk(f.isk)+'</b><i>'+(ago<60?(ago+"s"):(ago<3600?(Math.round(ago/60)+"m"):(Math.round(ago/3600)+"h")))+'</i></div>';
         }).join(""):'<div class="fl-feed-r"><span>No losses yet - press Load 24h losses to fill this in.</span></div>');
     if(el.innerHTML!==h) el.innerHTML=h;
   }
