@@ -12837,6 +12837,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     region:function(a,b){ return String(a.region).localeCompare(String(b.region)); },
     held:function(a,b){ return String(MIL[a.occ]||"").localeCompare(String(MIL[b.occ]||"")); },
     contest:function(a,b){ return a.contest-b.contest; },
+    state:function(a,b){ var o={uncontested:0,contested:1,vulnerable:2}; return (o[a.st]||0)-(o[b.st]||0); },
     front:function(a,b){ return (a.front?1:0)-(b.front?1:0); },
     sk:function(a,b){ return a.sk-b.sk; },
     jumps:function(a,b){ return a.jumps-b.jumps; },
@@ -12881,8 +12882,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var hasD=!!state.dmd, hasI=!!(state.item&&state.item.bySys);
     var head='<tr><th data-s="name" style="width:11%">System</th>'
       +'<th data-s="sec" class="r" style="width:5%">Sec</th>'
-      +'<th data-s="region" style="width:11%">Region</th>'
+      +'<th data-s="region" style="width:10%">Region</th>'
       +'<th data-s="held" style="width:9%">Held by</th>'
+      +'<th data-s="state" style="width:9%">State</th>'
       +'<th data-s="contest" class="r" style="width:7%">Contest</th>'
       +'<th style="width:9%">&nbsp;</th>'
       +'<th data-s="front" style="width:7%">Front</th>'
@@ -12892,7 +12894,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       +'<th data-s="jumps" class="r" style="width:6%">Jumps</th></tr>';
     var th=document.querySelector("#tab-frontline thead");
     if(th&&th.innerHTML!==head) th.innerHTML=head;
-    var ncol=8+(hasD?2:0)+(hasI?2:0)+1;
+    var ncol=9+(hasD?2:0)+(hasI?2:0)+1;
     var body=document.querySelector("#tab-frontline tbody"); if(!body) return;
     var rows=visible().slice(), cmp=SORTS[state.sort]||SORTS.contest;
     rows.sort(function(a,b){ return cmp(a,b)*state.dir; });
@@ -12910,6 +12912,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           +'<td class="r" style="color:'+secCol+'">'+secTxt+"</td>"
           +"<td>"+esc(r.region)+"</td>"
           +'<td><span class="fl-mil" style="color:'+col+';background:'+col+'22;border-color:'+col+'55">'+esc(MIL[r.occ]||r.occ)+"</span></td>"
+          +'<td><span class="fl-st fl-'+esc(r.st)+'">'+esc(r.st)+"</span></td>"
           +'<td class="r">'+(r.vpMax?pct(r.contest):"-")+"</td>"
           +"<td>"+(r.vpMax?bar(r.contest,col):"")+"</td>"
           +"<td>"+(r.front?'<span class="fl-front" title="Borders '+esc(r.touching.map(function(f){return MIL[f]||f;}).join(", "))+' space">front</span>':"")+"</td>"
