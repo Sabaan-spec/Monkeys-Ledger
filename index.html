@@ -13028,14 +13028,17 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     steady:{lab:"steady",col:"#9fb4c0"}, cooling:{lab:"cooling",col:"#8fe0a8"},
     quiet:{lab:"quiet",col:"#6f8491"}, learning:{lab:"learning",col:"#5d7280"} };
   function actStatus(r){
-    var av=actAvg(r.id), k=r.sk||0;
-    if(av===null) return {k:"learning",d:null,avg:null};
+    var k=r.sk||0, av=null, src="";
+    var d24=dmdOf(r);
+    if(state.dmd){ av=(d24?d24.n:0)/24; src="24h"; }
+    if(av===null){ av=actAvg(r.id); if(av!==null) src="session"; }
+    if(av===null) return {k:"learning",d:null,avg:null,src:""};
     var d=k-av;
-    if(k===0&&av<0.5) return {k:"quiet",d:d,avg:av};
-    if(d>=Math.max(1.5,av*0.75)) return {k:"spiking",d:d,avg:av};
-    if(d>=0.5) return {k:"busy",d:d,avg:av};
-    if(d<=-Math.max(1,av*0.5)) return {k:"cooling",d:d,avg:av};
-    return {k:"steady",d:d,avg:av};
+    if(k===0&&av<0.25) return {k:"quiet",d:d,avg:av,src:src};
+    if(d>=Math.max(1.5,av*0.75)) return {k:"spiking",d:d,avg:av,src:src};
+    if(d>=0.5) return {k:"busy",d:d,avg:av,src:src};
+    if(d<=-Math.max(0.75,av*0.5)) return {k:"cooling",d:d,avg:av,src:src};
+    return {k:"steady",d:d,avg:av,src:src};
   }
   var HMODE_LAB={militia:"Militia",kills:"Ship kills (1h)",lost:"Losses (24h)",isk:"ISK destroyed (24h)",traffic:"Traffic (1h)"};
   function heatLegend(mode,rows){
@@ -13179,7 +13182,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
                  +'<td class="r" style="color:'+(mg===null?"inherit":(mg>0?"#8fe0a8":"#ef8a8a"))+'">'+(mg===null?"\u2014":((mg>0?"+":"")+pct(mg)))+"</td>"):"")
           +(!hasFw?(function(){ var a=actStatus(r), s=ASTAT[a.k];
             return '<td><span class="fl-act" style="color:'+s.col+';background:'+s.col+'1f;border-color:'+s.col+'55" title="'
-              +(a.avg===null?"still building a baseline for this system":("baseline "+a.avg.toFixed(1)+" kills per hour"))+'">'+s.lab+'</span></td>'
+              +(a.avg===null?"no baseline yet - load the 24h demand pass or leave the tab open a while"
+                :("baseline "+a.avg.toFixed(2)+" kills per hour, from "+(a.src==="24h"?"the last 24 hours":"this session")+"; now "+(r.sk||0)))+'">'+s.lab+'</span></td>'
               +'<td class="r"'+(a.d===null?' style="opacity:.35">-':'>'+(a.d>0?"+":"")+a.d.toFixed(1))+'</td>'; })()
           :(function(){ var tr=trendOf(r); if(!tr) return '<td class="r" style="opacity:.35">-</td>';
             var cc=tr.d>0.2?"#ff9f6b":(tr.d<-0.2?"#8fe0a8":"#8fa3ad");
@@ -13569,7 +13573,6 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       }); });
     var HMODE=colourMode();
     var HSC=(HMODE==="militia")?null:heatScale(pts.map(function(p){ return p.r; }),HMODE);
-    heatLegend(HMODE,pts.map(function(p){ return p.r; }));
     var nodes=pts.map(function(p){
       var r=p.r, d=dmdOf(r), m=mktOf(r), c=pos[r.id];
       var rad=7+(d?Math.sqrt(d.n/maxLost)*16:0);
@@ -13607,6 +13610,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       +'<div id="fl-tip" class="fl-tip" hidden></div></div>'
       +'<div class="fl-note">Node size is 24h losses, node fill follows the Colour by metric while militia colour stays on the outline, the amber arc is victory-point progress, a red outline and dashed red links mark the front line, a green dashed ring means your chosen item is on sale there. Scroll to zoom, drag to pan, click a node to pin it in the table.</div>';
     if(lastMap!==svg){ box.innerHTML=svg; lastMap=svg; }
+    heatLegend(HMODE,pts.map(function(p){ return p.r; }));
     applyView(); drawPulses(); drawFeed();
   }
   var CSS=''
