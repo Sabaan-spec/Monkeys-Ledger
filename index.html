@@ -13228,42 +13228,87 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var vb=svg.viewBox.baseVal;
     return {x:(ev.clientX-r.left)/r.width*vb.width, y:(ev.clientY-r.top)/r.height*vb.height};
   }
+  /* ---------- kill pulses ----------
+     Each system renders once, with SMIL animations, so the browser runs the motion at
+     screen refresh instead of the 400ms repaint tick redrawing every frame by hand. */
+  var PPOS=null, PK=0, PSIG={};
+  function svgFrag(markup){
+    var d=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">'+markup+"</svg>","image/svg+xml");
+    var f=document.createDocumentFragment(), root=d.documentElement;
+    if(!root||root.nodeName==="parsererror") return f;
+    while(root.firstChild) f.appendChild(document.importNode(root.firstChild,true));
+    return f;
+  }
+  var PLIFE=75;
+  function sysPulse(sid,list,c,now,k){
+    var base=c.r||8, cx=c.x.toFixed(1), cy=c.y.toFixed(1);
+    var newest=list[list.length-1];
+    var age=Math.max(0,(now-newest.t)/1000);
+    var rem=Math.max(0.4,PLIFE-age);
+    var s='<g class="fl-pg" data-sys="'+sid+'">';
+    s+='<animate attributeName="opacity" values="1;1;0" keyTimes="0;0.72;1" dur="'+rem.toFixed(1)+'s" fill="freeze"/>';
+    /* three shockwaves in the first couple of seconds, eased out */
+    if(age<4){
+      for(var i=0;i<3;i++){
+        var bg=(i*0.42)-age;
+        s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(base+3).toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-width="2.2" stroke-opacity="0" vector-effect="non-scaling-stroke">'
+          +'<animate attributeName="r" values="'+(base+3).toFixed(1)+';'+(base+40).toFixed(1)+'" dur="1.45s" begin="'+bg.toFixed(2)+'s"'
+          +' calcMode="spline" keyTimes="0;1" keySplines="0.12 0.72 0.3 1" fill="freeze"/>'
+          +'<animate attributeName="stroke-opacity" values="0.95;0" dur="1.45s" begin="'+bg.toFixed(2)+'s"'
+          +' calcMode="spline" keyTimes="0;1" keySplines="0.3 0 0.7 1" fill="freeze"/>'
+          +"</circle>";
+      }
+      s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(base+4).toFixed(1)+'" fill="#fff" fill-opacity="0">'
+        +'<animate attributeName="fill-opacity" values="0.85;0" dur="0.85s" begin="'+(-age).toFixed(2)+'s"'
+        +' calcMode="spline" keyTimes="0;1" keySplines="0.25 0 0.6 1" fill="freeze"/></circle>';
+    }
+    /* a calm breathing ring marks the system for the rest of the life */
+    var ph=(-(age%3)).toFixed(2);
+    s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(base+5).toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-width="1.6" vector-effect="non-scaling-stroke">'
+      +'<animate attributeName="r" values="'+(base+5).toFixed(1)+';'+(base+8.5).toFixed(1)+';'+(base+5).toFixed(1)+'" dur="3s" begin="'+ph+'s" repeatCount="indefinite"'
+      +' calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>'
+      +'<animate attributeName="stroke-opacity" values="0.6;0.2;0.6" dur="3s" begin="'+ph+'s" repeatCount="indefinite"'
+      +' calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>'
+      +"</circle>";
+    /* one category bracket per kill, fanned across the lower arc */
+    var px=17/k, ring=base+(26/k), show=list.slice(-6);
+    var cnt=show.length, span=Math.PI*0.74, start=Math.PI*0.13;
+    show.forEach(function(p,ix){
+      var a=(cnt===1)?(Math.PI/2):(start+ix*(span/(cnt-1)));
+      var pa=Math.max(0,(now-p.t)/1000);
+      var fresh=pa<6;
+      var gx=c.x+Math.cos(a)*ring, gy=c.y+Math.sin(a)*ring;
+      s+='<g data-kill="'+(p.id||"")+'" style="cursor:pointer" opacity="'+(fresh?0:0.9)+'">';
+      if(fresh) s+='<animate attributeName="opacity" values="0;1;0.9" keyTimes="0;0.55;1" dur="0.5s" begin="'+(-pa).toFixed(2)+'s" fill="freeze"/>';
+      s+=glyphAt(p.cat||"frigate", gx, gy, px, 1, fresh?"#ffd98a":"#dfeaf2")+"</g>";
+    });
+    return s+"</g>";
+  }
   function drawPulses(){
     var g=document.getElementById("fl-pulses"); if(!g) return;
-    var now=Date.now(), LIFE=75000;
-    PULSE=PULSE.filter(function(p){ return now-p.t<LIFE; });
+    var now=Date.now();
+    PULSE=PULSE.filter(function(p){ return now-p.t<PLIFE*1000; });
     var pos=window.__FLPOS||{};
+    var k=(typeof VIEW!=="undefined"&&VIEW.k)?VIEW.k:1;
+    if(PPOS!==pos||Math.abs(k-PK)>0.002){ PPOS=pos; PK=k; PSIG={}; g.innerHTML=""; }
     var bySys={};
     PULSE.forEach(function(p){ (bySys[p.sys]=bySys[p.sys]||[]).push(p); });
-    var h="";
+    Object.keys(PSIG).forEach(function(sid){
+      if(bySys[sid]) return;
+      var n=g.querySelector('g.fl-pg[data-sys="'+sid+'"]');
+      if(n&&n.parentNode) n.parentNode.removeChild(n);
+      delete PSIG[sid];
+    });
     Object.keys(bySys).forEach(function(sid){
       var c=pos[sid]; if(!c) return;
       var list=bySys[sid].slice(-8);
-      var newest=list[list.length-1];
-      var na=(now-newest.t)/LIFE;
-      var base=(c.r||8);
-      /* hard flash for the first few seconds so a new kill is impossible to miss */
-      if(na<0.06){ var fl=1-(na/0.06);
-        h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+4).toFixed(1)+'" fill="#fff" fill-opacity="'+(0.75*fl).toFixed(2)+'"/>';
-        h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+10+fl*16).toFixed(1)+'" fill="none" stroke="#fff" stroke-opacity="'+(0.9*fl).toFixed(2)+'" stroke-width="3" vector-effect="non-scaling-stroke"/>'; }
-      /* shock ring from the freshest kill */
-      h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+6+na*44).toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-opacity="'+(0.8*(1-na)).toFixed(2)+'" stroke-width="2" vector-effect="non-scaling-stroke"/>';
-      h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+3+na*22).toFixed(1)+'" fill="none" stroke="#ffd1d1" stroke-opacity="'+(0.45*(1-na)).toFixed(2)+'" stroke-width="1.2" vector-effect="non-scaling-stroke"/>';
-      /* one category bracket per kill, in a ring that keeps a constant screen size */
-      var k=(typeof VIEW!=="undefined"&&VIEW.k)?VIEW.k:1;
-      var px=17/k, ring=base+(26/k), show=list.slice(-6);
-      var cnt=show.length, span=Math.PI*0.74, start=Math.PI*0.13;
-      show.forEach(function(p,ix){
-        /* fan them across the lower arc so the system name above stays readable */
-        var a=(cnt===1)?(Math.PI/2):(start+ix*(span/(cnt-1)));
-        var pa=(now-p.t)/LIFE;
-        var cat=p.cat||"frigate";
-        var fresh=(now-p.t)<6000;
-        h+='<g data-kill="'+(p.id||"")+'" style="cursor:pointer">'
-          + glyphAt(cat, c.x+Math.cos(a)*ring, c.y+Math.sin(a)*ring, px, Math.max(0.15,1-pa*0.8), fresh?"#ffd98a":"#dfeaf2")+"</g>";
-      });
+      var sig=list.map(function(p){ return (p.id||p.t); }).join(",");
+      if(PSIG[sid]===sig) return;
+      var old=g.querySelector('g.fl-pg[data-sys="'+sid+'"]');
+      if(old&&old.parentNode) old.parentNode.removeChild(old);
+      g.appendChild(svgFrag(sysPulse(sid,list,c,now,k)));
+      PSIG[sid]=sig;
     });
-    if(g.innerHTML!==h) g.innerHTML=h;
     var cnt=document.getElementById("fl-evt");
     if(cnt){ var live=PULSE.length;
       var txt=live?(live+" kill"+(live>1?"s":"")+" just now"):"";
@@ -14057,7 +14102,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   setInterval(function(){ if(!ensure()) return; guard(); demandNote();
     var t=$("tab-frontline");
     if(t && !t.hidden && state.map && (PULSE.length||state.live)){ drawPulses(); }
-  },400);
+  },300);
   setInterval(function(){ var t=$("tab-frontline"); if(t && !t.hidden && state.live) drawFeed(); },3000);
   var rzTm=null, lastW=0;
   window.addEventListener("resize",function(){
