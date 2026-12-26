@@ -12695,7 +12695,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 
 (function(){
   var KEY="eveFwV1", DKEY="eveFwDmdV1", HKEY="eveFwHistV1", PKEY="eveFwPrefV1", TTL=900000, DTTL=1800000;
-  var HSTEP=900000, HMAX=192;   /* one snapshot per 15 min, about two days */
+  var HSTEP=1800000, HMAX=96;   /* one snapshot per 30 min, about two days, ~200 KB */
   function prefs(){ try{ return JSON.parse(localStorage.getItem(PKEY)||"{}")||{}; }catch(e){ return {}; } }
   function setPref(k,v){ var p=prefs(); p[k]=v; try{ localStorage.setItem(PKEY,JSON.stringify(p)); }catch(e){} }
   function savePrefs(){
