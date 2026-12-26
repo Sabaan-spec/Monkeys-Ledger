@@ -12963,7 +12963,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function syncScopeUi(){
     var mode=scopeMode();
     var ti=$("fl-title");
-    if(ti){ var lab="Frontline - "+scopeLabel(); if(ti.textContent!==lab) ti.textContent=lab; }
+    if(ti){ var lab="Recon - "+scopeLabel(); if(ti.textContent!==lab) ti.textContent=lab; }
     var rw=$("fl-regionwrap"), sw=$("fl-syswrap");
     if(rw){ var a=(mode!=="region"); if(rw.hidden!==a) rw.hidden=a; }
     if(sw){ var b=(mode!=="system"); if(sw.hidden!==b) sw.hidden=b; }
@@ -13868,7 +13868,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    ;
   var HTML=''
    +'<div class="panel">'
-   +'<div class="sec-title" id="fl-title">Frontline</div>'
+   +'<div class="sec-title" id="fl-title">Recon</div>'
    +'<div class="fl-bar2">'
    +'  <div class="field"><label>Scope</label><select id="fl-scope">'
    +'<option value="am">Warzone: Amarr - Minmatar</option><option value="cg">Warzone: Caldari - Gallente</option><option value="all">Warzone: both</option>'
@@ -13936,7 +13936,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(!nav||!host) return false;
     addCss();
     var b=document.createElement("button");
-    b.className="tab"; b.setAttribute("data-tab","frontline"); b.textContent="Frontline";
+    b.className="tab"; b.setAttribute("data-tab","frontline"); b.textContent="Recon";
     b.style.display="none"; nav.appendChild(b);
     b.addEventListener("click",show);
     var sec=document.createElement("section");
@@ -14096,7 +14096,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var p=d.querySelector(".panel"); if(!p) return;
     var n=document.createElement("div");
     n.id="fl-xlink"; n.className="fl-note"; n.style.cssText="font-size:11px;opacity:.72;line-height:1.5;margin-top:10px";
-    n.innerHTML='This counts destruction across the cluster. For losses inside a factional warfare warzone, with local supply and prices alongside, see <b>Intel \u2192 Frontline</b>.';
+    n.innerHTML='This counts destruction across the cluster. For losses inside a factional warfare warzone, with local supply and prices alongside, see <b>Intel \u2192 Recon</b>.';
     p.appendChild(n);
   }
   setInterval(function(){ if(!ensure()) return; guard(); demandNote();
