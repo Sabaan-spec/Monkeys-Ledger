@@ -13604,25 +13604,29 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       (state.dmd.ships||[]).slice(0,6).forEach(function(x){ if(x.id!==670) want.push({id:x.id,lost:x.q,kind:"hull"}); });
       var regs=regionsFor(), sysSet={};
       state.rows.forEach(function(r){ var w=wzKey(); if(w==="all"||wzOf(r)===w) sysSet[r.id]=1; });
+      var HUBSYS={jita:30000142,amarr:30002187,dodixie:30002659,rens:30002510,hek:30002053};
+      var hubKey=(document.getElementById("hub")||{}).value||"jita";
+      var hubSys=HUBSYS[hubKey]||30000142, hubReg=hubRegion2();
+      var regsAll=regs.slice(); if(regsAll.indexOf(hubReg)<0) regsAll.push(hubReg);
       var out=[];
-      for(var i=0;i<want.length;i+=3){
-        var batch=want.slice(i,i+3);
+      for(var i=0;i<want.length;i+=6){
+        var batch=want.slice(i,i+6);
         var res=await Promise.all(batch.map(async function(it){
-          var lists=await Promise.all(regs.map(function(rg){
+          var lists=await Promise.all(regsAll.map(function(rg){
             return fetch("https://esi.evetech.net/latest/markets/"+rg+"/orders/?order_type=sell&type_id="+it.id)
               .then(function(x){return x.json();}).catch(function(){return [];}); }));
-          var units=0, best=Infinity, sys={};
+          var units=0, best=Infinity, sys={}, hubPx=Infinity;
           lists.forEach(function(o){ (o||[]).forEach(function(x){
+            if(x.system_id===hubSys && x.price<hubPx) hubPx=x.price;
             if(!sysSet[x.system_id]) return;
             units+=x.volume_remain||0; sys[x.system_id]=1;
             if(x.price<best) best=x.price; }); });
-          return {id:it.id, lost:it.lost, kind:it.kind, units:units, best:(best===Infinity?null:best), sys:Object.keys(sys).length};
+          return {id:it.id, lost:it.lost, kind:it.kind, units:units, best:(best===Infinity?null:best),
+                  sys:Object.keys(sys).length, hubPx:(hubPx===Infinity?0:hubPx)};
         }));
         out=out.concat(res);
       }
-      var hub={};
-      try{ hub=await window.__PXFIX.market(out.map(function(o){return o.id;}),hubRegion2(),10); }catch(e){}
-      out.forEach(function(o){ o.hub=Number(hub[o.id])||0;
+      out.forEach(function(o){ o.hub=Number(o.hubPx)||0;
         o.cover=(o.lost>0)?(o.units/o.lost):null;
         o.spread=(o.best&&o.hub)?((o.best-o.hub)/o.hub):null; });
       out.sort(function(a,b){ var x=(a.cover===null?9e9:a.cover), y=(b.cover===null?9e9:b.cover); return x-y; });
