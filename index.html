@@ -13125,9 +13125,12 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       }
       var nx0=Infinity,nx1=-Infinity,ny0=Infinity,ny1=-Infinity;
       P.forEach(function(p){ if(p.x<nx0)nx0=p.x; if(p.x>nx1)nx1=p.x; if(p.y<ny0)ny0=p.y; if(p.y>ny1)ny1=p.y; });
-      var fs=Math.min((W-pad*2)/((nx1-nx0)||1),(H-pad*2)/((ny1-ny0)||1));
-      var fx=(W-(nx1-nx0)*fs)/2-nx0*fs, fy=(H-(ny1-ny0)*fs)/2-ny0*fs;
-      pos={}; P.forEach(function(p){ pos[p.id]={x:p.x*fs+fx, y:p.y*fs+fy}; });
+      var fsx=(W-pad*2)/((nx1-nx0)||1), fsy=(H-pad*2)/((ny1-ny0)||1);
+      var fs=Math.min(fsx,fsy);
+      /* let the thinner axis stretch a little so a wide canvas is not mostly empty */
+      var ax=Math.min(fsx,fs*1.75), ay=Math.min(fsy,fs*1.75);
+      var fx=(W-(nx1-nx0)*ax)/2-nx0*ax, fy=(H-(ny1-ny0)*ay)/2-ny0*ay;
+      pos={}; P.forEach(function(p){ pos[p.id]={x:p.x*ax+fx, y:p.y*ay+fy}; });
       LAYOUT.key=lkey; LAYOUT.pos=pos;
     }
     window.__FLPOS=pos;
