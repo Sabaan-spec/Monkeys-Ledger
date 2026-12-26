@@ -6073,7 +6073,7 @@ function tagOre(){
     {id:"mat",label:"Materials",tabs:["ore","repro","pi"]},
     {id:"acct",label:"Account",tabs:["sso"]},
     {id:"trade",label:"Trade",tabs:["arb","top","pos","plan","scan","pricecheck"]},
-    {id:"intel",label:"Intel",tabs:["kills","demand","jump","dscan","fits","reference"]}
+    {id:"intel",label:"Intel",tabs:["kills","frontline","demand","jump","dscan","fits","reference"]}
   ];
   var KEY="eveTabGroupV1";
   function origNav(){ return document.querySelector("nav.tabs"); }
@@ -12686,6 +12686,233 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     }
   }
   window.__JOBMAT={estimate:estimate, fill:fill, bomFor:bomFor, hubRegion:hubRegion};
+})();
+
+</script>
+
+<script>
+/* Frontline v1 */
+
+(function(){
+  var KEY="eveFwV1", TTL=900000;
+  var MIL={500001:"Caldari",500002:"Minmatar",500003:"Amarr",500004:"Gallente"};
+  var WZ={am:{name:"Amarr - Minmatar",f:[500003,500002]}, cg:{name:"Caldari - Gallente",f:[500001,500004]}};
+  var FCOL={500001:"#7fc8e8",500002:"#e0a85c",500003:"#e8d58a",500004:"#8fd9b6"};
+  function $(id){ return document.getElementById(id); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+  function n0(v){ return (Number(v)||0).toLocaleString(); }
+  function pct(v){ return (Math.round(v*1000)/10)+"%"; }
+  function ls(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)||"null"); return v===null?d:v; }catch(e){ return d; } }
+  function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+  var state={rows:[],stats:[],ts:0,loading:false,err:"",sort:"contest",dir:-1,noAdj:false};
+  function mapData(){ var m=ls("eveMapV2",null); return (m&&m.sys)?m:null; }
+  function regionNames(){ var r=ls("eveRegionsV1",[]), o={}; (r||[]).forEach(function(x){ o[x.id]=x.name; }); return o; }
+  async function load(force){
+    var cached=ls(KEY,null);
+    if(!force && cached && cached.ts && (Date.now()-cached.ts)<TTL && cached.rows && cached.rows.length){
+      state.rows=cached.rows; state.stats=cached.stats||[]; state.ts=cached.ts; paint(); return; }
+    state.loading=true; state.err=""; paint();
+    try{
+      var res=await Promise.all([
+        fetch("https://esi.evetech.net/latest/fw/systems/").then(function(r){return r.json();}),
+        fetch("https://esi.evetech.net/latest/fw/stats/").then(function(r){return r.json();}),
+        fetch("https://esi.evetech.net/latest/universe/system_kills/").then(function(r){return r.json();}).catch(function(){return [];}),
+        fetch("https://esi.evetech.net/latest/universe/system_jumps/").then(function(r){return r.json();}).catch(function(){return [];})
+      ]);
+      var fw=res[0], stats=res[1], kills=res[2], jumps=res[3];
+      var kByS={}, jByS={};
+      kills.forEach(function(k){ kByS[k.system_id]=k; });
+      jumps.forEach(function(j){ jByS[j.system_id]=j.ship_jumps; });
+      var M=mapData(), RN=regionNames();
+      state.noAdj=!(M&&M.adj);
+      var occ={};
+      fw.forEach(function(s){ occ[s.solar_system_id]=s.occupier_faction_id; });
+      var rows=fw.map(function(s){
+        var id=s.solar_system_id;
+        var meta=(M&&M.sys&&M.sys[id])||null;
+        var nb=(M&&M.adj&&M.adj[id])||[];
+        var front=false, touching=[];
+        nb.forEach(function(x){ var o=occ[x]; if(o && o!==s.occupier_faction_id){ front=true; if(touching.indexOf(o)<0) touching.push(o); } });
+        var k=kByS[id]||{};
+        return {id:id, name:meta?meta[2]:("System "+id), sec:meta?(meta[0]/10):null, region:meta?(RN[meta[1]]||""):"",
+          owner:s.owner_faction_id, occ:s.occupier_faction_id, st:s.contested||"uncontested",
+          vp:s.victory_points||0, vpMax:s.victory_points_threshold||0,
+          contest:(s.victory_points_threshold?((s.victory_points||0)/s.victory_points_threshold):0),
+          front:front, touching:touching, sk:k.ship_kills||0, pk:k.pod_kills||0, nk:k.npc_kills||0, jumps:jByS[id]||0};
+      });
+      state.rows=rows; state.stats=stats; state.ts=Date.now(); state.err="";
+      save(KEY,{ts:state.ts,rows:rows,stats:stats});
+    }catch(e){ state.err=String(e&&e.message||e).slice(0,140); }
+    state.loading=false; paint();
+  }
+  function wzOf(r){
+    if(WZ.am.f.indexOf(r.occ)>=0 || WZ.am.f.indexOf(r.owner)>=0) return "am";
+    if(WZ.cg.f.indexOf(r.occ)>=0 || WZ.cg.f.indexOf(r.owner)>=0) return "cg";
+    return ""; }
+  function visible(){
+    var wz=($("fl-wz")||{}).value||"am";
+    var show=($("fl-show")||{}).value||"all";
+    var q=(($("fl-find")||{}).value||"").trim().toLowerCase();
+    return state.rows.filter(function(r){
+      if(wz!=="all" && wzOf(r)!==wz) return false;
+      if(show==="front" && !r.front) return false;
+      if(show==="contested" && !(r.contest>0)) return false;
+      if(show==="vuln" && r.st!=="vulnerable") return false;
+      if(q && String(r.name).toLowerCase().indexOf(q)<0 && String(r.region).toLowerCase().indexOf(q)<0) return false;
+      return true; }); }
+  var SORTS={
+    name:function(a,b){ return String(a.name).localeCompare(String(b.name)); },
+    sec:function(a,b){ return (a.sec||0)-(b.sec||0); },
+    region:function(a,b){ return String(a.region).localeCompare(String(b.region)); },
+    held:function(a,b){ return String(MIL[a.occ]||"").localeCompare(String(MIL[b.occ]||"")); },
+    contest:function(a,b){ return a.contest-b.contest; },
+    front:function(a,b){ return (a.front?1:0)-(b.front?1:0); },
+    sk:function(a,b){ return a.sk-b.sk; },
+    pk:function(a,b){ return a.pk-b.pk; },
+    jumps:function(a,b){ return a.jumps-b.jumps; } };
+  function bar(v,col){ var w=Math.max(0,Math.min(100,v*100)); return '<span class="fl-bar"><i style="width:'+w.toFixed(1)+'%;background:'+col+'"></i></span>'; }
+  function statsHtml(){
+    var wz=($("fl-wz")||{}).value||"am";
+    var fl=(wz==="all")?[500001,500002,500003,500004]:WZ[wz].f;
+    var by={}; (state.stats||[]).forEach(function(s){ by[s.faction_id]=s; });
+    return fl.map(function(f){
+      var s=by[f]; if(!s) return "";
+      return '<div class="fl-card"><div class="fl-card-t" style="color:'+FCOL[f]+'">'+esc(MIL[f]||f)+"</div>"
+        + '<div class="fl-card-v">'+n0(s.systems_controlled)+' <span>systems</span></div>'
+        + '<div class="fl-card-s">'+n0(s.kills&&s.kills.yesterday)+" kills yesterday - "
+        + n0(s.victory_points&&s.victory_points.yesterday)+" VP - "+n0(s.pilots)+" pilots</div></div>"; }).join(""); }
+  var lastTable="", lastCards="";
+  function paint(){
+    var t=$("tab-frontline"); if(!t) return;
+    var st=$("fl-state");
+    var msg=state.loading?"Reading the warzone from ESI..."
+      :(state.err?("Could not load: "+state.err)
+      :(state.ts?(visible().length+" of "+state.rows.length+" systems - updated "+new Date(state.ts).toLocaleTimeString()):""));
+    if(st&&st.textContent!==msg) st.textContent=msg;
+    var cards=statsHtml(); var cbox=$("fl-cards");
+    if(cbox&&lastCards!==cards){ cbox.innerHTML=cards; lastCards=cards; }
+    var body=document.querySelector("#tab-frontline tbody"); if(!body) return;
+    var rows=visible().slice();
+    var cmp=SORTS[state.sort]||SORTS.contest;
+    rows.sort(function(a,b){ return cmp(a,b)*state.dir; });
+    var M=mapData(), html;
+    if(!M){ html='<tr><td colspan="11">The system map has not been built yet. Build it from the Setup card or the Jump Planner, then refresh - names, regions and frontline detection need it.</td></tr>'; }
+    else if(state.loading && !rows.length){ html='<tr><td colspan="11">Loading...</td></tr>'; }
+    else if(!rows.length){ html='<tr><td colspan="11">No systems match those filters.</td></tr>'; }
+    else {
+      html=rows.map(function(r){
+        var secTxt=(r.sec===null)?"-":r.sec.toFixed(1);
+        var secCol=r.sec>=0.5?"#8fe0a8":(r.sec>0?"#e8c87a":"#ef8a8a");
+        var col=FCOL[r.occ]||"#9fb4c0";
+        var flipped=(r.owner!==r.occ);
+        return "<tr>"
+          +'<td class="fl-sys">'+esc(r.name)+(flipped?' <span class="fl-flag" title="Held by the opposing militia">held</span>':"")+"</td>"
+          +'<td class="r" style="color:'+secCol+'">'+secTxt+"</td>"
+          +"<td>"+esc(r.region)+"</td>"
+          +'<td style="color:'+col+'">'+esc(MIL[r.occ]||r.occ)+"</td>"
+          +'<td class="fl-st fl-'+esc(r.st)+'">'+esc(r.st)+"</td>"
+          +'<td class="r">'+(r.vpMax?pct(r.contest):"-")+"</td>"
+          +"<td>"+(r.vpMax?bar(r.contest,col):"")+"</td>"
+          +"<td>"+(r.front?'<span class="fl-front" title="Borders '+esc(r.touching.map(function(f){return MIL[f]||f;}).join(", "))+' space">front</span>':"")+"</td>"
+          +'<td class="r">'+(r.sk||"")+"</td>"
+          +'<td class="r">'+(r.pk||"")+"</td>"
+          +'<td class="r">'+n0(r.jumps)+"</td></tr>"; }).join("");
+    }
+    if(lastTable!==html){ body.innerHTML=html; lastTable=html; } }
+  var CSS=''
+   +'#tab-frontline .fl-bar{display:block;height:7px;width:100%;background:rgba(255,255,255,.07);border-radius:4px;overflow:hidden}'
+   +'#tab-frontline .fl-bar i{display:block;height:100%}'
+   +'#tab-frontline table{width:100%;max-width:1280px;table-layout:fixed;border-collapse:collapse}'
+   +'#tab-frontline th,#tab-frontline td{padding:7px 9px;height:36px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+   +'#tab-frontline th{cursor:pointer;font-size:10px;letter-spacing:.07em;text-transform:uppercase;opacity:.75}'
+   +'#tab-frontline th.r,#tab-frontline td.r{text-align:right}'
+   +'#tab-frontline tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
+   +'#tab-frontline .fl-sys{font-weight:600}'
+   +'#tab-frontline .fl-st{font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.8}'
+   +'#tab-frontline .fl-contested{color:#e8c87a}'
+   +'#tab-frontline .fl-vulnerable{color:#ef8a8a}'
+   +'#tab-frontline .fl-front{font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:3px;background:rgba(239,138,138,.16);color:#ff9f9f}'
+   +'#tab-frontline .fl-flag{font-size:9px;letter-spacing:.06em;text-transform:uppercase;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.08);opacity:.8}'
+   +'#tab-frontline .fl-bar2{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}'
+   +'#tab-frontline .fl-bar2 .field{display:flex;flex-direction:column;gap:4px;min-width:170px}'
+   +'#tab-frontline .fl-bar2 .field label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
+   +'#fl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:10px 0;max-width:1280px}'
+   +'#tab-frontline .fl-card{border:1px solid rgba(132,196,218,.18);border-radius:4px;padding:10px 12px;background:rgba(255,255,255,.02)}'
+   +'#tab-frontline .fl-card-t{font-size:11px;letter-spacing:.08em;text-transform:uppercase}'
+   +'#tab-frontline .fl-card-v{font-size:21px;margin:3px 0}'
+   +'#tab-frontline .fl-card-v span{font-size:11px;opacity:.6}'
+   +'#tab-frontline .fl-card-s{font-size:11px;opacity:.7}'
+   +'#tab-frontline .fl-note{font-size:11px;opacity:.72;line-height:1.5;margin-top:10px;max-width:1000px}';
+  var HTML=''
+   +'<div class="panel">'
+   +'<div class="sec-title">Frontline - factional warfare</div>'
+   +'<div class="fl-bar2">'
+   +'  <div class="field"><label>Warzone</label><select id="fl-wz"><option value="am">Amarr - Minmatar</option><option value="cg">Caldari - Gallente</option><option value="all">Both</option></select></div>'
+   +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option></select></div>'
+   +'  <div class="field"><label>Find</label><input id="fl-find" type="text" placeholder="system or region"></div>'
+   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-refresh" class="btn">Refresh</button></div>'
+   +'  <span id="fl-state" class="fl-note"></span>'
+   +'</div>'
+   +'<div id="fl-cards"></div>'
+   +'</div>'
+   +'<div class="panel">'
+   +'<table><thead><tr>'
+   +'<th data-s="name" style="width:12%">System</th>'
+   +'<th data-s="sec" class="r" style="width:6%">Sec</th>'
+   +'<th data-s="region" style="width:14%">Region</th>'
+   +'<th data-s="held" style="width:10%">Held by</th>'
+   +'<th data-s="contest" style="width:10%">State</th>'
+   +'<th data-s="contest" class="r" style="width:8%">Contest</th>'
+   +'<th style="width:12%">&nbsp;</th>'
+   +'<th data-s="front" style="width:8%">Front</th>'
+   +'<th data-s="sk" class="r" style="width:7%">Kills</th>'
+   +'<th data-s="pk" class="r" style="width:6%">Pods</th>'
+   +'<th data-s="jumps" class="r" style="width:7%">Jumps</th>'
+   +'</tr></thead><tbody></tbody></table>'
+   +'<div class="fl-note">Ownership and victory points come live from ESI. Kills, pods and jumps are CCP hourly cluster aggregates, not a live feed. A system is marked <b>front</b> when it borders space held by the opposing militia, worked out from the cached stargate map. Advantage is not published by ESI, so it is not shown.</div>'
+   +'</div>';
+  function addCss(){ if($("fl-css")) return; var s=document.createElement("style"); s.id="fl-css"; s.textContent=CSS; document.head.appendChild(s); }
+  function panels(){ return [].slice.call(document.querySelectorAll('[id^="tab-"]')); }
+  var mine=false;
+  function show(){
+    mine=true;
+    panels().forEach(function(p){ p.hidden=(p.id!=="tab-frontline"); });
+    [].forEach.call(document.querySelectorAll("button.tab"),function(x){
+      var on=(x.getAttribute("data-tab")==="frontline");
+      if(x.classList.contains("active")!==on) x.classList.toggle("active",on); });
+    paint();
+    if(!state.ts && !state.loading) load(false); }
+  function guard(){
+    var t=$("tab-frontline"); if(!t) return;
+    var other=panels().some(function(p){ return p.id!=="tab-frontline" && !p.hidden; });
+    if(other) mine=false;
+    var want=!mine;
+    if(t.hidden!==want) t.hidden=want; }
+  function ensure(){
+    if($("tab-frontline")) return true;
+    var nav=document.querySelector("nav.tabs"), host=document.querySelector("main.wrap");
+    if(!nav||!host) return false;
+    addCss();
+    var b=document.createElement("button");
+    b.className="tab"; b.setAttribute("data-tab","frontline"); b.textContent="Frontline";
+    b.style.display="none"; nav.appendChild(b);
+    b.addEventListener("click",show);
+    var sec=document.createElement("section");
+    sec.id="tab-frontline"; sec.hidden=true; sec.innerHTML=HTML;
+    host.appendChild(sec);
+    $("fl-refresh").addEventListener("click",function(){ load(true); });
+    ["fl-wz","fl-show"].forEach(function(id){ $(id).addEventListener("change",function(){ lastCards=""; paint(); }); });
+    var tm=null;
+    $("fl-find").addEventListener("input",function(){ clearTimeout(tm); tm=setTimeout(paint,250); });
+    sec.addEventListener("click",function(e){
+      var th=(e.target&&e.target.closest)?e.target.closest("th[data-s]"):null;
+      if(!th) return;
+      var s=th.getAttribute("data-s");
+      if(state.sort===s) state.dir=-state.dir; else { state.sort=s; state.dir=(s==="name"||s==="region"||s==="held")?1:-1; }
+      paint(); });
+    return true; }
+  setInterval(function(){ if(!ensure()) return; guard(); },400);
+  window.__FRONTLINE={load:load,state:function(){return state;},show:show,paint:paint};
 })();
 
 </script>
