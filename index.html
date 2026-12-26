@@ -6073,7 +6073,7 @@ function tagOre(){
     {id:"mat",label:"Materials",tabs:["ore","repro","pi"]},
     {id:"acct",label:"Account",tabs:["sso"]},
     {id:"trade",label:"Trade",tabs:["arb","top","pos","plan","scan","pricecheck"]},
-    {id:"intel",label:"Intel",tabs:["kills","frontline","demand","jump","dscan","fits","reference"]}
+    {id:"intel",label:"Intel",tabs:["frontline","demand","jump","dscan","fits","reference"]}
   ];
   var KEY="eveTabGroupV1";
   function origNav(){ return document.querySelector("nav.tabs"); }
@@ -13656,7 +13656,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div class="panel" id="fl-feedpanel" hidden><div id="fl-feed" class="fl-feedbox"></div></div>'
    +'<div class="panel" id="fl-detailpanel" hidden><div id="fl-detail"></div></div>'
    +'<div class="panel" id="fl-tablepanel"><table><thead></thead><tbody></tbody></table>'
-   +'<div class="fl-note">Ownership and victory points are live from ESI; kills and jumps are CCP hourly aggregates. <b>Lost 24h</b> and <b>ISK lost</b> come from zKillboard, one call per region, cached 30 minutes. <b>Local</b> is the cheapest sell order in that system and <b>vs hub</b> compares it with your Manufacturing hub. Advantage is not published by ESI, so it is not shown.</div></div>'
+   +'<div class="fl-note">Scope this to a factional warfare warzone, any single region, or a system with a jump radius. Ownership and victory points are live from ESI and only apply to factional warfare systems; kills and jumps are CCP hourly aggregates for every system. <b>Lost 24h</b> and <b>ISK lost</b> come from zKillboard, one call per region, cached 30 minutes. <b>Local</b> is the cheapest sell order in that system and <b>vs hub</b> compares it with your Manufacturing hub. Advantage is not published by ESI, so it is not shown.</div></div>'
    +'<div class="panel" id="fl-haulpanel" hidden><div id="fl-haul"></div></div>'
    +'<div class="panel" id="fl-toppanel" hidden><div id="fl-tops"></div></div>';
   function addCss(){ var s=$("fl-css"); if(!s){ s=document.createElement("style"); s.id="fl-css"; document.head.appendChild(s); } if(s.textContent!==CSS) s.textContent=CSS; }
