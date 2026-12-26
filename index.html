@@ -12702,7 +12702,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var g=function(id){ var e=document.getElementById(id); return e?e.value:""; };
     var p=prefs();
     p.wz=g("fl-wz"); p.show=g("fl-show"); p.item=g("fl-item"); p.stage=g("fl-stage");
-    p.map=!!state.map; p.sort=state.sort; p.dir=state.dir;
+    p.map=!!state.map; p.hideList=!!state.hideList; p.sort=state.sort; p.dir=state.dir;
     try{ localStorage.setItem(PKEY,JSON.stringify(p)); }catch(e){}
   }
   /* --- victory point history --- */
@@ -12781,7 +12781,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function ls(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)||"null"); return v===null?d:v; }catch(e){ return d; } }
   function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
   var state={rows:[],stats:[],ts:0,loading:false,err:"",sort:"contest",dir:-1,
-             dmd:null,dmdLoading:false,item:null,itemLoading:false,map:false,sel:0,live:false};
+             dmd:null,dmdLoading:false,item:null,itemLoading:false,map:false,sel:0,live:false,hideList:false};
   function mapData(){ var m=ls("eveMapV2",null); return (m&&m.sys)?m:null; }
   function coords(){ var j=ls("eveJumpMapV1",null); return (j&&j.s)?j.s:null; }
   function regionNames(){ var r=ls("eveRegionsV1",[]), o={}; (r||[]).forEach(function(x){ o[x.id]=x.name; }); return o; }
@@ -13329,7 +13329,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var pts=rows.map(function(r){ var p=C[r.id]; return p?{r:r,x:p[0],z:p[2]}:null; }).filter(Boolean);
     if(!pts.length){ if(lastMap!==""){ box.innerHTML=""; lastMap=""; } return; }
     var W=Math.max(640,Math.round(box.clientWidth||1200));
-    var H=Math.max(380,Math.min(Math.round(innerHeight*0.74),860));
+    var tall=!!state.hideList;
+    var H=Math.max(380,Math.min(Math.round(innerHeight*(tall?0.88:0.74)),tall?1180:860));
     var pad=64;
     var xs=pts.map(function(p){return p.x;}), zs=pts.map(function(p){return p.z;});
     var x0=Math.min.apply(null,xs), x1=Math.max.apply(null,xs);
@@ -13461,6 +13462,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'main.wrap.fl-wide{max-width:none}'
    +'#tab-frontline .fl-mapwrap{position:relative;width:100%}'
    +'#tab-frontline .fl-svg{width:100%;height:min(74vh,860px);display:block;background:radial-gradient(ellipse at 50% 45%,rgba(40,70,90,.18),transparent 70%);cursor:grab;touch-action:none}'
+   +'#tab-frontline.fl-tall .fl-svg{height:min(88vh,1180px)}'
    +'#tab-frontline .fl-svg.fl-drag{cursor:grabbing}'
    +'#tab-frontline .fl-edges line{stroke:rgba(150,185,205,.22);stroke-width:1}'
    +'#tab-frontline .fl-fronts line{stroke:rgba(255,120,120,.55);stroke-width:1.4;stroke-dasharray:6 5}'
@@ -13545,6 +13547,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'  <div class="field" style="min-width:230px"><label>Price an item across the warzone</label><input id="fl-item" type="text" placeholder="e.g. Hail S"></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-dmd" class="btn">Load 24h losses</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-maptog" class="btn">Show map</button></div>'
+   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-listtog" class="btn">Hide list</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-live" class="btn">Go live</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-haulbtn" class="btn">What to haul</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-refresh" class="btn">Refresh</button></div>'
@@ -13555,7 +13558,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div class="panel" id="fl-mappanel" hidden><div id="fl-mapbox"></div></div>'
    +'<div class="panel" id="fl-feedpanel" hidden><div id="fl-feed" class="fl-feedbox"></div></div>'
    +'<div class="panel" id="fl-detailpanel" hidden><div id="fl-detail"></div></div>'
-   +'<div class="panel"><table><thead></thead><tbody></tbody></table>'
+   +'<div class="panel" id="fl-tablepanel"><table><thead></thead><tbody></tbody></table>'
    +'<div class="fl-note">Ownership and victory points are live from ESI; kills and jumps are CCP hourly aggregates. <b>Lost 24h</b> and <b>ISK lost</b> come from zKillboard, one call per region, cached 30 minutes. <b>Local</b> is the cheapest sell order in that system and <b>vs hub</b> compares it with your Manufacturing hub. Advantage is not published by ESI, so it is not shown.</div></div>'
    +'<div class="panel" id="fl-haulpanel" hidden><div id="fl-haul"></div></div>'
    +'<div class="panel" id="fl-toppanel" hidden><div id="fl-tops"></div></div>';
@@ -13579,6 +13582,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var mp=$("fl-mappanel"); if(mp){ var w=!state.map; if(mp.hidden!==w) mp.hidden=w; }
     var tp=$("fl-toppanel"); if(tp){ var w2=!state.dmd; if(tp.hidden!==w2) tp.hidden=w2; }
     var fp=$("fl-feedpanel"); if(fp){ var w3=!state.live; if(fp.hidden!==w3) fp.hidden=w3; }
+    var lp=$("fl-tablepanel"); if(lp && lp.hidden!==!!state.hideList) lp.hidden=!!state.hideList;
+    if(t.classList.contains("fl-tall")!==(!!state.hideList&&!!state.map)) t.classList.toggle("fl-tall",!!state.hideList&&!!state.map);
     var wr=document.querySelector("main.wrap");
     if(wr){ var wide=!t.hidden; if(wr.classList.contains("fl-wide")!==wide) wr.classList.toggle("fl-wide",wide); } }
   function ensure(){
@@ -13597,6 +13602,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     $("fl-dmd").addEventListener("click",function(){ loadDemand(true); });
     $("fl-maptog").addEventListener("click",function(){ state.map=!state.map; $("fl-maptog").textContent=state.map?"Hide map":"Show map"; lastMap=""; savePrefs(); paint(); });
     $("fl-live").addEventListener("click",function(){ setLive(!state.live); });
+    $("fl-listtog").addEventListener("click",function(){
+      state.hideList=!state.hideList;
+      $("fl-listtog").textContent=state.hideList?"Show list":"Hide list";
+      savePrefs(); lastMap=""; paint();
+    });
     $("fl-haulbtn").addEventListener("click",function(){ loadHaul(); });
     var tipId=0;
     function rowById(id){ var h=null; state.rows.forEach(function(x){ if(x.id===id) h=x; }); return h; }
@@ -13652,6 +13662,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       if(p.item) $("fl-item").value=p.item;
       if(p.sort){ state.sort=p.sort; state.dir=(p.dir===1?1:-1); }
       if(p.map){ state.map=true; $("fl-maptog").textContent="Hide map"; }
+      if(p.hideList){ state.hideList=true; $("fl-listtog").textContent="Show list"; }
       if(p.stage) hopsMap();
       if(p.item) setTimeout(function(){ loadItem(p.item); },1200);
     })();
