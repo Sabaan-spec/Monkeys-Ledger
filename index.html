@@ -13344,7 +13344,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       return f?'<i class="kt kt-pi">PIRATE KILL</i>':'<i class="kt kt-nn">KILL</i>';
     }
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((now-LASTPOLL)/1000))+'s ago'):'')+'</div>'
-      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.<br>Last check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in scope, '+DIAG.fresh+' new'+(DIAG.seen?(', '+DIAG.seen+' already listed'):'')+'.</div>';
+      +'<div class="fl-feed-sub">'+(WSOK?('Live stream connected'+(WSSEEN?(' - '+WSSEEN+' since you went live'):'')+(WSLAST?(', last traffic '+Math.max(0,Math.round((now-WSLAST)/1000))+'s ago'):'')):'Live stream reconnecting - falling back on the zKillboard poll, which runs a few minutes behind')+'. Click a row to open it on zKillboard.<br>Backfill check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in scope, '+DIAG.fresh+' new'+(DIAG.seen?(', '+DIAG.seen+' already listed'):'')+'.</div>';
     if(!FEED.length){ h+='<div class="fl-feed-r"><span>No losses yet - press Load 24h losses to fill this in.</span></div>'; }
     else h+=FEED.slice(0,14).map(function(f){
       var cat=f.cat||shipCat(f.agg||f.ship);
@@ -13361,6 +13361,75 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         +"</div>"; }).join("");
     if(el.innerHTML!==h) el.innerHTML=h;
   }
+
+  /* ---------- live killmail stream (eve-kill.com websocket) ----------
+     zKillboard's REST region feeds sit behind a cache that runs several minutes behind,
+     so they are kept only as a backfill. The socket delivers kills seconds after they land. */
+  var WS=null, WSOK=false, WSSEEN=0, WSLAST=0, WSPAINT=null, WSTRY=0;
+  var SMAP=null, SMAPSRC=null;
+  function scopeMapNow(){
+    if(SMAP && SMAPSRC===state.rows) return SMAP;
+    var w=scopeMode(), m={};
+    state.rows.forEach(function(r){
+      if(w==="region"||w==="system"||w==="all"||wzOf(r)===w) m[r.id]=r; });
+    SMAP=m; SMAPSRC=state.rows; return m;
+  }
+  function streamKill(k){
+    if(!state.live||!k||!k.killmail_id) return false;
+    var sid=k.solar_system_id; if(!sid) return false;
+    var row=scopeMapNow()[sid]; if(!row) return false;
+    if(SEEN[k.killmail_id]) return false;
+    SEEN[k.killmail_id]=1;
+    var fin=null;
+    (k.attackers||[]).forEach(function(a){ if(a&&a.final_blow) fin=a; });
+    if(!fin && k.attackers && k.attackers.length){
+      fin=k.attackers.slice().sort(function(x,y){ return (y.damage_done||0)-(x.damage_done||0); })[0]; }
+    var vic=k.victim||{};
+    var vship=vic.ship_type_id||0, aggShip=(fin&&fin.ship_type_id)||0;
+    if(vship&&vic.ship_type_name) NAMES[vship]=vic.ship_type_name;
+    if(vic.character_id&&vic.character_name) NAMES[vic.character_id]=vic.character_name;
+    if(fin){ if(aggShip&&fin.ship_type_name) NAMES[aggShip]=fin.ship_type_name;
+      if(fin.character_id&&fin.character_name) NAMES[fin.character_id]=fin.character_name; }
+    var aggCls=shipClass(aggShip)||shipClass(vship);
+    var aggCat=shipCat(aggShip)||shipCat(vship);
+    var kt=Date.parse(k.killmail_time)||Date.now();
+    var isk=k.total_value||0;
+    PULSE.push({sys:sid,t:Date.now(),cls:aggCls,cat:aggCat,agg:aggShip,id:k.killmail_id,vic:vship});
+    FEED.unshift({t:kt, id:k.killmail_id, sys:row.name, ship:vship, agg:aggShip, cat:aggCat,
+      n:(k.attackers?k.attackers.length:0), vic:vic.character_id||0, kil:(fin&&fin.character_id)||0,
+      kfac:(fin&&fin.faction_id)||0, isk:isk, npc:!!k.is_npc});
+    if(state.dmd&&state.dmd.bySys){
+      var b=state.dmd.bySys[sid]||(state.dmd.bySys[sid]={n:0,isk:0,kills:[]});
+      b.n=(b.n||0)+1; b.isk=(b.isk||0)+isk; state.dmd.n++; state.dmd.total+=isk;
+      b.kills=b.kills||[]; b.kills.unshift({ship:vship,isk:isk,t:Date.now()}); b.kills=b.kills.slice(0,8); }
+    FEED.sort(function(a,b){ return b.t-a.t; });
+    FEED=FEED.slice(0,40);
+    return true;
+  }
+  function wsOpen(){
+    if(!state.live) return;
+    if(WS&&(WS.readyState===0||WS.readyState===1)) return;
+    try{ WS=new WebSocket("wss://ws.eve-kill.com/killmails"); }catch(e){ WS=null; return; }
+    WS.onopen=function(){ WSOK=true; WSTRY=0;
+      try{ WS.send(JSON.stringify({action:"subscribe",topics:["all"]})); }catch(e){}
+      drawFeed(); };
+    WS.onerror=function(){};
+    WS.onclose=function(){ WSOK=false; WS=null; drawFeed();
+      if(state.live){ WSTRY++; setTimeout(wsOpen,Math.min(30000,2000*WSTRY)); } };
+    WS.onmessage=function(ev){
+      var s=String(ev.data||"");
+      if(s.indexOf("\"event\":\"killmail\"")<0) return;
+      WSLAST=Date.now();
+      var k; try{ k=JSON.parse(s).data; }catch(e){ return; }
+      if(!streamKill(k)) return;
+      WSSEEN++;
+      if(WSPAINT) return;
+      WSPAINT=setTimeout(function(){ WSPAINT=null;
+        drawFeed(); drawPulses(); lastCards=""; paint(); },700);
+    };
+  }
+  function wsClose(){ WSOK=false; WSSEEN=0; try{ if(WS) WS.close(); }catch(e){} WS=null;
+    if(WSPAINT){ clearTimeout(WSPAINT); WSPAINT=null; } }
   function setLive(on){
     state.live=!!on;
     var b=document.getElementById("fl-live");
@@ -13381,9 +13450,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           headers:{"Content-Type":"application/json"},body:JSON.stringify(need)})
           .then(function(x){return x.json();}).then(function(j){ (j||[]).forEach(function(x){ NAMES[x.id]=x.name; }); drawFeed(); }).catch(function(){});
       }
+      wsOpen();
       pollLive(); liveTimer=setInterval(pollLive,60000);
     }
-    else { PULSE=[]; drawPulses(); }
+    else { wsClose(); PULSE=[]; drawPulses(); }
     drawFeed();
   }
 
