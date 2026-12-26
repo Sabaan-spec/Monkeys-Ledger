@@ -13054,7 +13054,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     }).join("");
     if(g.innerHTML!==h) g.innerHTML=h;
   }
-  var LASTPOLL=0;
+  var LASTPOLL=0, FIRSTPOLL=true;
   async function pollLive(){
     if(!state.live) return;
     var regs=regionsFor(), inWz={};
@@ -13062,7 +13062,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var fresh=0;
     for(var i=0;i<regs.length;i++){
       if(!state.live) return;
-      var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/180/")
+      var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/3600/")
         .then(function(r){return r.json();}).catch(function(){return [];});
       (arr||[]).forEach(function(k){
         if(!k) return;
@@ -13076,8 +13076,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           fin=k.attackers.slice().sort(function(x,y){ return (y.damage_done||0)-(x.damage_done||0); })[0]; }
         var aggShip=(fin&&fin.ship_type_id)||0;
         var aggCls=shipClass(aggShip)||shipClass((k.victim&&k.victim.ship_type_id)||0);
-        PULSE.push({sys:sid,t:Date.now(),cls:aggCls,agg:aggShip,vic:(k.victim&&k.victim.ship_type_id)||0});
-        FEED.unshift({t:Date.now(), sys:inWz[sid].name, ship:(k.victim&&k.victim.ship_type_id)||0, agg:aggShip,
+        var kt=Date.parse(k.killmail_time)||Date.now();
+        if(!FIRSTPOLL) PULSE.push({sys:sid,t:Date.now(),cls:aggCls,agg:aggShip,vic:(k.victim&&k.victim.ship_type_id)||0});
+        FEED.unshift({t:kt, sys:inWz[sid].name, ship:(k.victim&&k.victim.ship_type_id)||0, agg:aggShip,
           isk:(k.zkb&&k.zkb.totalValue)||0, fac:k.victim&&k.victim.faction_id});
         if(state.dmd&&state.dmd.bySys){ var b=state.dmd.bySys[sid]||(state.dmd.bySys[sid]={n:0,isk:0,npc:0,kills:[]});
           b.n++; b.isk+=(k.zkb&&k.zkb.totalValue)||0; state.dmd.n++; state.dmd.total+=(k.zkb&&k.zkb.totalValue)||0;
@@ -13085,7 +13086,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       });
     }
     LASTPOLL=Date.now();
+    FEED.sort(function(a,b){ return b.t-a.t; });
     FEED=FEED.slice(0,40);
+    FIRSTPOLL=false;
     if(fresh){
       var need=[];
       FEED.forEach(function(f){ if(f.ship&&!NAMES[f.ship]) need.push(f.ship); if(f.agg&&!NAMES[f.agg]) need.push(f.agg); });
@@ -13105,6 +13108,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(!state.live){ if(el.innerHTML!==""){ el.innerHTML=""; } return; }
     var now=Date.now();
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((Date.now()-LASTPOLL)/1000))+'s ago'):'')+'</div>'
+      +'<div class="fl-feed-r" style="opacity:.45;font-size:10px"><span>zKillboard publishes a few minutes behind the kill</span></div>'
       + (FEED.length?FEED.slice(0,14).map(function(f){
           var ago=Math.max(0,Math.round((now-f.t)/1000));
           var cls=shipClass(f.agg||f.ship);
@@ -13117,6 +13121,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var b=document.getElementById("fl-live");
     if(b) b.textContent=state.live?"Stop live":"Go live";
     if(liveTimer){ clearInterval(liveTimer); liveTimer=null; }
+    if(state.live) FIRSTPOLL=true;
     if(state.live){
       if(!FEED.length && state.dmd && state.dmd.bySys){
         var byId={}; state.rows.forEach(function(x){ byId[x.id]=x.name; });
