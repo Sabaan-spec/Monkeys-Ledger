@@ -12691,22 +12691,29 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 </script>
 
 <script>
-/* Frontline v1 */
+/* Frontline v2 */
 
 (function(){
-  var KEY="eveFwV1", TTL=900000;
+  var KEY="eveFwV1", DKEY="eveFwDmdV1", TTL=900000, DTTL=1800000;
   var MIL={500001:"Caldari",500002:"Minmatar",500003:"Amarr",500004:"Gallente"};
-  var WZ={am:{name:"Amarr - Minmatar",f:[500003,500002]}, cg:{name:"Caldari - Gallente",f:[500001,500004]}};
+  var WZ={am:{f:[500003,500002],r:[10000030,10000036,10000038,10000042]},
+          cg:{f:[500001,500004],r:[10000033,10000048,10000064,10000068,10000069]}};
   var FCOL={500001:"#7fc8e8",500002:"#e0a85c",500003:"#e8d58a",500004:"#8fd9b6"};
+  var HUBREG={jita:10000002,amarr:10000043,dodixie:10000032,rens:10000030,hek:10000042};
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
   function n0(v){ return (Number(v)||0).toLocaleString(); }
   function pct(v){ return (Math.round(v*1000)/10)+"%"; }
+  function isk(n){ n=Number(n)||0; if(n>=1e12) return (n/1e12).toFixed(2)+"T"; if(n>=1e9) return (n/1e9).toFixed(2)+"B"; if(n>=1e6) return (n/1e6).toFixed(1)+"M"; if(n>=1e3) return (n/1e3).toFixed(1)+"K"; return String(Math.round(n)); }
   function ls(k,d){ try{ var v=JSON.parse(localStorage.getItem(k)||"null"); return v===null?d:v; }catch(e){ return d; } }
   function save(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
-  var state={rows:[],stats:[],ts:0,loading:false,err:"",sort:"contest",dir:-1,noAdj:false};
+  var state={rows:[],stats:[],ts:0,loading:false,err:"",sort:"contest",dir:-1,
+             dmd:null,dmdLoading:false,item:null,itemLoading:false,map:false,sel:0};
   function mapData(){ var m=ls("eveMapV2",null); return (m&&m.sys)?m:null; }
+  function coords(){ var j=ls("eveJumpMapV1",null); return (j&&j.s)?j.s:null; }
   function regionNames(){ var r=ls("eveRegionsV1",[]), o={}; (r||[]).forEach(function(x){ o[x.id]=x.name; }); return o; }
+  function wzKey(){ return ($("fl-wz")||{}).value||"am"; }
+  function regionsFor(){ var w=wzKey(); return w==="all"?WZ.am.r.concat(WZ.cg.r):WZ[w].r; }
   async function load(force){
     var cached=ls(KEY,null);
     if(!force && cached && cached.ts && (Date.now()-cached.ts)<TTL && cached.rows && cached.rows.length){
@@ -12717,20 +12724,15 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         fetch("https://esi.evetech.net/latest/fw/systems/").then(function(r){return r.json();}),
         fetch("https://esi.evetech.net/latest/fw/stats/").then(function(r){return r.json();}),
         fetch("https://esi.evetech.net/latest/universe/system_kills/").then(function(r){return r.json();}).catch(function(){return [];}),
-        fetch("https://esi.evetech.net/latest/universe/system_jumps/").then(function(r){return r.json();}).catch(function(){return [];})
-      ]);
+        fetch("https://esi.evetech.net/latest/universe/system_jumps/").then(function(r){return r.json();}).catch(function(){return [];})]);
       var fw=res[0], stats=res[1], kills=res[2], jumps=res[3];
       var kByS={}, jByS={};
       kills.forEach(function(k){ kByS[k.system_id]=k; });
       jumps.forEach(function(j){ jByS[j.system_id]=j.ship_jumps; });
-      var M=mapData(), RN=regionNames();
-      state.noAdj=!(M&&M.adj);
-      var occ={};
+      var M=mapData(), RN=regionNames(), occ={};
       fw.forEach(function(s){ occ[s.solar_system_id]=s.occupier_faction_id; });
-      var rows=fw.map(function(s){
-        var id=s.solar_system_id;
-        var meta=(M&&M.sys&&M.sys[id])||null;
-        var nb=(M&&M.adj&&M.adj[id])||[];
+      state.rows=fw.map(function(s){
+        var id=s.solar_system_id, meta=(M&&M.sys&&M.sys[id])||null, nb=(M&&M.adj&&M.adj[id])||[];
         var front=false, touching=[];
         nb.forEach(function(x){ var o=occ[x]; if(o && o!==s.occupier_faction_id){ front=true; if(touching.indexOf(o)<0) touching.push(o); } });
         var k=kByS[id]||{};
@@ -12738,28 +12740,94 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           owner:s.owner_faction_id, occ:s.occupier_faction_id, st:s.contested||"uncontested",
           vp:s.victory_points||0, vpMax:s.victory_points_threshold||0,
           contest:(s.victory_points_threshold?((s.victory_points||0)/s.victory_points_threshold):0),
-          front:front, touching:touching, sk:k.ship_kills||0, pk:k.pod_kills||0, nk:k.npc_kills||0, jumps:jByS[id]||0};
+          front:front, touching:touching, sk:k.ship_kills||0, pk:k.pod_kills||0, jumps:jByS[id]||0};
       });
-      state.rows=rows; state.stats=stats; state.ts=Date.now(); state.err="";
-      save(KEY,{ts:state.ts,rows:rows,stats:stats});
+      state.stats=stats; state.ts=Date.now(); state.err="";
+      save(KEY,{ts:state.ts,rows:state.rows,stats:stats});
     }catch(e){ state.err=String(e&&e.message||e).slice(0,140); }
     state.loading=false; paint();
+  }
+  async function loadDemand(force){
+    var c=ls(DKEY,null), wk=wzKey();
+    if(!force && c && c.wz===wk && (Date.now()-c.ts)<DTTL){ state.dmd=c; paint(); return; }
+    state.dmdLoading=true; paint();
+    var bySys={}, ships={}, items={}, total=0, n=0;
+    var inWz={}; state.rows.forEach(function(r){ if(wk==="all"||wzOf(r)===wk) inWz[r.id]=1; });
+    function fitted(f){ f=Number(f); return (f>=11&&f<=34)||(f>=92&&f<=99)||(f>=125&&f<=132); }
+    try{
+      var regs=regionsFor();
+      for(var i=0;i<regs.length;i++){
+        var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/86400/")
+          .then(function(r){return r.json();}).catch(function(){return [];});
+        (arr||[]).forEach(function(k){
+          var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
+          var v=(k.zkb&&k.zkb.totalValue)||0;
+          var b=bySys[sid]||(bySys[sid]={n:0,isk:0,npc:0});
+          b.n++; b.isk+=v; if(k.zkb&&k.zkb.npc) b.npc++;
+          total+=v; n++;
+          var st=k.victim&&k.victim.ship_type_id;
+          if(st) ships[st]=(ships[st]||0)+1;
+          ((k.victim&&k.victim.items)||[]).forEach(function(it){
+            var q=(it.quantity_destroyed||0)+(it.quantity_dropped||0);
+            if(it.item_type_id&&q&&fitted(it.flag)) items[it.item_type_id]=(items[it.item_type_id]||0)+q; });
+        });
+      }
+      function top(o,k){ return Object.keys(o).map(function(id){ return {id:Number(id),q:o[id]}; })
+        .sort(function(a,b){ return b.q-a.q; }).slice(0,k); }
+      state.dmd={ts:Date.now(),wz:wk,bySys:bySys,total:total,n:n,ships:top(ships,8),items:top(items,10),names:{}};
+      save(DKEY,state.dmd);
+      var ids=state.dmd.ships.map(function(x){return x.id;}).concat(state.dmd.items.map(function(x){return x.id;}));
+      if(ids.length){
+        var nm=await fetch("https://esi.evetech.net/latest/universe/names/",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify(ids)}).then(function(r){return r.json();}).catch(function(){return [];});
+        (nm||[]).forEach(function(x){ state.dmd.names[x.id]=x.name; });
+        save(DKEY,state.dmd);
+      }
+    }catch(e){ state.err=String(e&&e.message||e).slice(0,140); }
+    state.dmdLoading=false; paint();
+  }
+  async function loadItem(name){
+    name=String(name||"").trim();
+    if(!name){ state.item=null; paint(); return; }
+    state.itemLoading=true; paint();
+    try{
+      var r=await fetch("https://esi.evetech.net/latest/universe/ids/",{method:"POST",
+        headers:{"Content-Type":"application/json"},body:JSON.stringify([name])}).then(function(x){return x.json();});
+      var hit=r&&r.inventory_types&&r.inventory_types[0];
+      if(!hit){ state.item={err:"No item called "+name}; state.itemLoading=false; paint(); return; }
+      var tid=hit.id, regs=regionsFor(), bySys={};
+      var lists=await Promise.all(regs.map(function(rg){
+        return fetch("https://esi.evetech.net/latest/markets/"+rg+"/orders/?order_type=sell&type_id="+tid)
+          .then(function(x){return x.json();}).catch(function(){return [];}); }));
+      lists.forEach(function(o){ (o||[]).forEach(function(x){
+        var b=bySys[x.system_id]||(bySys[x.system_id]={price:Infinity,units:0,orders:0});
+        if(x.price<b.price) b.price=x.price;
+        b.units+=x.volume_remain||0; b.orders++; }); });
+      var hubSel=$("hub"), hubReg=HUBREG[(hubSel&&hubSel.value)||"jita"]||10000002;
+      var hub=0;
+      try{ var px=await window.__PXFIX.market([tid],hubReg,8); hub=Number(px[tid])||0; }catch(e){}
+      state.item={tid:tid,name:hit.name,bySys:bySys,hub:hub,hubName:(hubSel&&hubSel.value)||"jita",ts:Date.now()};
+    }catch(e){ state.item={err:String(e&&e.message||e).slice(0,100)}; }
+    state.itemLoading=false; paint();
   }
   function wzOf(r){
     if(WZ.am.f.indexOf(r.occ)>=0 || WZ.am.f.indexOf(r.owner)>=0) return "am";
     if(WZ.cg.f.indexOf(r.occ)>=0 || WZ.cg.f.indexOf(r.owner)>=0) return "cg";
     return ""; }
   function visible(){
-    var wz=($("fl-wz")||{}).value||"am";
-    var show=($("fl-show")||{}).value||"all";
+    var wz=wzKey(), show=($("fl-show")||{}).value||"all";
     var q=(($("fl-find")||{}).value||"").trim().toLowerCase();
     return state.rows.filter(function(r){
       if(wz!=="all" && wzOf(r)!==wz) return false;
       if(show==="front" && !r.front) return false;
       if(show==="contested" && !(r.contest>0)) return false;
       if(show==="vuln" && r.st!=="vulnerable") return false;
+      if(show==="market" && !(state.item&&state.item.bySys&&state.item.bySys[r.id])) return false;
       if(q && String(r.name).toLowerCase().indexOf(q)<0 && String(r.region).toLowerCase().indexOf(q)<0) return false;
       return true; }); }
+  function dmdOf(r){ return (state.dmd&&state.dmd.bySys&&state.dmd.bySys[r.id])||null; }
+  function mktOf(r){ return (state.item&&state.item.bySys&&state.item.bySys[r.id])||null; }
+  function marginOf(r){ var m=mktOf(r); if(!m||!state.item.hub) return null; return (m.price-state.item.hub)/state.item.hub; }
   var SORTS={
     name:function(a,b){ return String(a.name).localeCompare(String(b.name)); },
     sec:function(a,b){ return (a.sec||0)-(b.sec||0); },
@@ -12768,110 +12836,178 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     contest:function(a,b){ return a.contest-b.contest; },
     front:function(a,b){ return (a.front?1:0)-(b.front?1:0); },
     sk:function(a,b){ return a.sk-b.sk; },
-    pk:function(a,b){ return a.pk-b.pk; },
-    jumps:function(a,b){ return a.jumps-b.jumps; } };
+    jumps:function(a,b){ return a.jumps-b.jumps; },
+    lost:function(a,b){ return ((dmdOf(a)||{}).n||0)-((dmdOf(b)||{}).n||0); },
+    isklost:function(a,b){ return ((dmdOf(a)||{}).isk||0)-((dmdOf(b)||{}).isk||0); },
+    local:function(a,b){ return ((mktOf(a)||{}).price||Infinity)-((mktOf(b)||{}).price||Infinity); },
+    margin:function(a,b){ var x=marginOf(a), y=marginOf(b); return (x===null?-9:x)-(y===null?-9:y); } };
   function bar(v,col){ var w=Math.max(0,Math.min(100,v*100)); return '<span class="fl-bar"><i style="width:'+w.toFixed(1)+'%;background:'+col+'"></i></span>'; }
   function statsHtml(){
-    var wz=($("fl-wz")||{}).value||"am";
-    var fl=(wz==="all")?[500001,500002,500003,500004]:WZ[wz].f;
+    var wz=wzKey(), fl=(wz==="all")?[500001,500002,500003,500004]:WZ[wz].f;
     var by={}; (state.stats||[]).forEach(function(s){ by[s.faction_id]=s; });
-    return fl.map(function(f){
-      var s=by[f]; if(!s) return "";
+    var h=fl.map(function(f){ var s=by[f]; if(!s) return "";
       return '<div class="fl-card"><div class="fl-card-t" style="color:'+FCOL[f]+'">'+esc(MIL[f]||f)+"</div>"
         + '<div class="fl-card-v">'+n0(s.systems_controlled)+' <span>systems</span></div>'
         + '<div class="fl-card-s">'+n0(s.kills&&s.kills.yesterday)+" kills yesterday - "
-        + n0(s.victory_points&&s.victory_points.yesterday)+" VP - "+n0(s.pilots)+" pilots</div></div>"; }).join(""); }
-  var lastTable="", lastCards="";
+        + n0(s.victory_points&&s.victory_points.yesterday)+" VP - "+n0(s.pilots)+" pilots</div></div>"; }).join("");
+    if(state.dmd){
+      h+='<div class="fl-card"><div class="fl-card-t" style="color:#ef8a8a">Destroyed 24h</div>'
+       + '<div class="fl-card-v">'+isk(state.dmd.total)+' <span>ISK</span></div>'
+       + '<div class="fl-card-s">'+n0(state.dmd.n)+" losses in warzone systems</div></div>";
+    }
+    return h; }
+  function topHtml(){
+    if(!state.dmd) return "";
+    function list(a,label){ return '<div class="fl-top"><div class="fl-top-t">'+label+"</div>"
+      + a.map(function(x){ return '<div class="fl-top-r"><span>'+esc(state.dmd.names[x.id]||("Type "+x.id))+"</span><b>"+n0(x.q)+"</b></div>"; }).join("")+"</div>"; }
+    return list(state.dmd.ships,"Hulls lost 24h")+list(state.dmd.items,"Fitted modules and charges lost 24h"); }
+  var lastTable="", lastCards="", lastTop="", lastMap="";
   function paint(){
     var t=$("tab-frontline"); if(!t) return;
     var st=$("fl-state");
     var msg=state.loading?"Reading the warzone from ESI..."
+      :state.dmdLoading?"Reading 24h losses from zKillboard (one call per region)..."
+      :state.itemLoading?"Pricing that item across the warzone..."
       :(state.err?("Could not load: "+state.err)
       :(state.ts?(visible().length+" of "+state.rows.length+" systems - updated "+new Date(state.ts).toLocaleTimeString()):""));
     if(st&&st.textContent!==msg) st.textContent=msg;
-    var cards=statsHtml(); var cbox=$("fl-cards");
+    var cards=statsHtml(), cbox=$("fl-cards");
     if(cbox&&lastCards!==cards){ cbox.innerHTML=cards; lastCards=cards; }
+    var tops=topHtml(), tbox=$("fl-tops");
+    if(tbox&&lastTop!==tops){ tbox.innerHTML=tops; lastTop=tops; }
+    var hasD=!!state.dmd, hasI=!!(state.item&&state.item.bySys);
+    var head='<tr><th data-s="name" style="width:11%">System</th>'
+      +'<th data-s="sec" class="r" style="width:5%">Sec</th>'
+      +'<th data-s="region" style="width:11%">Region</th>'
+      +'<th data-s="held" style="width:9%">Held by</th>'
+      +'<th data-s="contest" class="r" style="width:7%">Contest</th>'
+      +'<th style="width:9%">&nbsp;</th>'
+      +'<th data-s="front" style="width:7%">Front</th>'
+      +'<th data-s="sk" class="r" style="width:6%">Kills</th>'
+      +(hasD?'<th data-s="lost" class="r" style="width:7%">Lost 24h</th><th data-s="isklost" class="r" style="width:8%">ISK lost</th>':"")
+      +(hasI?'<th data-s="local" class="r" style="width:9%">Local</th><th data-s="margin" class="r" style="width:7%">vs hub</th>':"")
+      +'<th data-s="jumps" class="r" style="width:6%">Jumps</th></tr>';
+    var th=document.querySelector("#tab-frontline thead");
+    if(th&&th.innerHTML!==head) th.innerHTML=head;
+    var ncol=8+(hasD?2:0)+(hasI?2:0)+1;
     var body=document.querySelector("#tab-frontline tbody"); if(!body) return;
-    var rows=visible().slice();
-    var cmp=SORTS[state.sort]||SORTS.contest;
+    var rows=visible().slice(), cmp=SORTS[state.sort]||SORTS.contest;
     rows.sort(function(a,b){ return cmp(a,b)*state.dir; });
     var M=mapData(), html;
-    if(!M){ html='<tr><td colspan="11">The system map has not been built yet. Build it from the Setup card or the Jump Planner, then refresh - names, regions and frontline detection need it.</td></tr>'; }
-    else if(state.loading && !rows.length){ html='<tr><td colspan="11">Loading...</td></tr>'; }
-    else if(!rows.length){ html='<tr><td colspan="11">No systems match those filters.</td></tr>'; }
+    if(!M){ html='<tr><td colspan="'+ncol+'">The system map has not been built yet. Build it from the Setup card or the Jump Planner, then refresh.</td></tr>'; }
+    else if(!rows.length){ html='<tr><td colspan="'+ncol+'">'+(state.loading?"Loading...":"No systems match those filters.")+"</td></tr>"; }
     else {
       html=rows.map(function(r){
         var secTxt=(r.sec===null)?"-":r.sec.toFixed(1);
         var secCol=r.sec>=0.5?"#8fe0a8":(r.sec>0?"#e8c87a":"#ef8a8a");
-        var col=FCOL[r.occ]||"#9fb4c0";
-        var flipped=(r.owner!==r.occ);
-        return "<tr>"
-          +'<td class="fl-sys">'+esc(r.name)+(flipped?' <span class="fl-flag" title="Held by the opposing militia">held</span>':"")+"</td>"
+        var col=FCOL[r.occ]||"#9fb4c0", flipped=(r.owner!==r.occ);
+        var d=dmdOf(r), m=mktOf(r), mg=marginOf(r);
+        return '<tr'+(state.sel===r.id?' class="fl-sel"':"")+">"
+          +'<td class="fl-sys">'+esc(r.name)+(flipped?' <span class="fl-flag" title="Flipped from its original owner">\u25cf</span>':"")+"</td>"
           +'<td class="r" style="color:'+secCol+'">'+secTxt+"</td>"
           +"<td>"+esc(r.region)+"</td>"
           +'<td style="color:'+col+'">'+esc(MIL[r.occ]||r.occ)+"</td>"
-          +'<td class="fl-st fl-'+esc(r.st)+'">'+esc(r.st)+"</td>"
           +'<td class="r">'+(r.vpMax?pct(r.contest):"-")+"</td>"
           +"<td>"+(r.vpMax?bar(r.contest,col):"")+"</td>"
           +"<td>"+(r.front?'<span class="fl-front" title="Borders '+esc(r.touching.map(function(f){return MIL[f]||f;}).join(", "))+' space">front</span>':"")+"</td>"
           +'<td class="r">'+(r.sk||"")+"</td>"
-          +'<td class="r">'+(r.pk||"")+"</td>"
+          +(hasD?('<td class="r">'+(d&&d.n?n0(d.n):"")+'</td><td class="r">'+(d&&d.isk?isk(d.isk):"")+"</td>"):"")
+          +(hasI?('<td class="r" title="'+(m?n0(m.units)+" units in "+m.orders+" order(s)":"")+'">'+(m?n0(Math.round(m.price)):"\u2014")+"</td>"
+                 +'<td class="r" style="color:'+(mg===null?"inherit":(mg>0?"#8fe0a8":"#ef8a8a"))+'">'+(mg===null?"\u2014":((mg>0?"+":"")+pct(mg)))+"</td>"):"")
           +'<td class="r">'+n0(r.jumps)+"</td></tr>"; }).join("");
     }
-    if(lastTable!==html){ body.innerHTML=html; lastTable=html; } }
+    if(lastTable!==html){ body.innerHTML=html; lastTable=html; }
+    drawMap();
+  }
+  function drawMap(){
+    var box=$("fl-mapbox"); if(!box) return;
+    if(!state.map){ if(box.innerHTML!==""){ box.innerHTML=""; lastMap=""; } return; }
+    var C=coords(), M=mapData();
+    if(!C||!M){ var w='<div class="fl-note">The jump map has not been built, so there are no coordinates to draw.</div>';
+      if(lastMap!==w){ box.innerHTML=w; lastMap=w; } return; }
+    var rows=visible();
+    var pts=rows.map(function(r){ var p=C[r.id]; return p?{r:r,x:p[0],z:p[2]}:null; }).filter(Boolean);
+    if(!pts.length){ if(lastMap!==""){ box.innerHTML=""; lastMap=""; } return; }
+    var xs=pts.map(function(p){return p.x;}), zs=pts.map(function(p){return p.z;});
+    var x0=Math.min.apply(null,xs), x1=Math.max.apply(null,xs);
+    var z0=Math.min.apply(null,zs), z1=Math.max.apply(null,zs);
+    var W=1180, H=430, pad=28;
+    var sx=(x1-x0)||1, sz=(z1-z0)||1;
+    function px(p){ return pad+((p.x-x0)/sx)*(W-pad*2); }
+    function py(p){ return pad+((p.z-z0)/sz)*(H-pad*2); }
+    var pos={}; pts.forEach(function(p){ pos[p.r.id]={x:px(p),y:py(p)}; });
+    var maxLost=1;
+    pts.forEach(function(p){ var d=dmdOf(p.r); if(d&&d.n>maxLost) maxLost=d.n; });
+    var edges="";
+    pts.forEach(function(p){
+      ((M.adj&&M.adj[p.r.id])||[]).forEach(function(nb){
+        if(!pos[nb] || nb<p.r.id) return;
+        edges+='<line x1="'+pos[p.r.id].x.toFixed(1)+'" y1="'+pos[p.r.id].y.toFixed(1)+'" x2="'+pos[nb].x.toFixed(1)+'" y2="'+pos[nb].y.toFixed(1)+'"/>'; }); });
+    var nodes=pts.map(function(p){
+      var r=p.r, d=dmdOf(r), m=mktOf(r);
+      var rad=4+(d?Math.sqrt(d.n/maxLost)*9:0);
+      var c=pos[r.id];
+      var tip=r.name+" - "+(MIL[r.occ]||"")+" - "+pct(r.contest)+" contested"
+        +(d?(" - "+n0(d.n)+" lost, "+isk(d.isk)+" ISK"):"")
+        +(m?(" - local "+n0(Math.round(m.price))):"");
+      return '<g class="fl-node" data-id="'+r.id+'"><title>'+esc(tip)+"</title>"
+        +'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+rad.toFixed(1)+'" fill="'+(FCOL[r.occ]||"#9fb4c0")+'" fill-opacity="'+(0.35+0.6*Math.min(1,r.contest)).toFixed(2)+'" stroke="'+(r.front?"#ff9f9f":"rgba(255,255,255,.25)")+'" stroke-width="'+(r.front?1.6:0.8)+'"/>'
+        +(m?'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+3.5).toFixed(1)+'" fill="none" stroke="#8fe0a8" stroke-opacity=".55" stroke-width="1"/>':"")
+        +(state.sel===r.id?'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+6).toFixed(1)+'" fill="none" stroke="#fff" stroke-width="1.2"/>':"")
+        +"</g>"; }).join("");
+    var svg='<svg viewBox="0 0 '+W+" "+H+'" class="fl-svg"><g class="fl-edges">'+edges+"</g>"+nodes+"</svg>"
+      +'<div class="fl-note">Node colour is the holding militia, fill strength is how contested, size is 24h losses, red outline is a frontline system, green ring means the chosen item is on sale there. Click a node to pin it in the table.</div>';
+    if(lastMap!==svg){ box.innerHTML=svg; lastMap=svg; }
+  }
   var CSS=''
    +'#tab-frontline .fl-bar{display:block;height:7px;width:100%;background:rgba(255,255,255,.07);border-radius:4px;overflow:hidden}'
    +'#tab-frontline .fl-bar i{display:block;height:100%}'
-   +'#tab-frontline table{width:100%;max-width:1280px;table-layout:fixed;border-collapse:collapse}'
-   +'#tab-frontline th,#tab-frontline td{padding:7px 9px;height:36px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+   +'#tab-frontline table{width:100%;max-width:1320px;table-layout:fixed;border-collapse:collapse}'
+   +'#tab-frontline th,#tab-frontline td{padding:7px 8px;height:36px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
    +'#tab-frontline th{cursor:pointer;font-size:10px;letter-spacing:.07em;text-transform:uppercase;opacity:.75}'
    +'#tab-frontline th.r,#tab-frontline td.r{text-align:right}'
    +'#tab-frontline tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
+   +'#tab-frontline tbody tr.fl-sel{background:rgba(84,194,218,.14)}'
    +'#tab-frontline .fl-sys{font-weight:600}'
-   +'#tab-frontline .fl-st{font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.8}'
-   +'#tab-frontline .fl-contested{color:#e8c87a}'
-   +'#tab-frontline .fl-vulnerable{color:#ef8a8a}'
-   +'#tab-frontline .fl-front{font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:3px;background:rgba(239,138,138,.16);color:#ff9f9f}'
-   +'#tab-frontline .fl-flag{font-size:9px;letter-spacing:.06em;text-transform:uppercase;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.08);opacity:.8}'
+   +'#tab-frontline .fl-front{font-size:10px;letter-spacing:.06em;text-transform:uppercase;padding:2px 6px;border-radius:3px;background:rgba(239,138,138,.16);color:#ff9f9f}'
+   +'#tab-frontline .fl-flag{font-size:9px;opacity:.55;margin-left:2px}'
    +'#tab-frontline .fl-bar2{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}'
-   +'#tab-frontline .fl-bar2 .field{display:flex;flex-direction:column;gap:4px;min-width:170px}'
+   +'#tab-frontline .fl-bar2 .field{display:flex;flex-direction:column;gap:4px;min-width:150px}'
    +'#tab-frontline .fl-bar2 .field label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
-   +'#fl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:10px 0;max-width:1280px}'
+   +'#fl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:10px 0;max-width:1320px}'
    +'#tab-frontline .fl-card{border:1px solid rgba(132,196,218,.18);border-radius:4px;padding:10px 12px;background:rgba(255,255,255,.02)}'
    +'#tab-frontline .fl-card-t{font-size:11px;letter-spacing:.08em;text-transform:uppercase}'
    +'#tab-frontline .fl-card-v{font-size:21px;margin:3px 0}'
    +'#tab-frontline .fl-card-v span{font-size:11px;opacity:.6}'
    +'#tab-frontline .fl-card-s{font-size:11px;opacity:.7}'
-   +'#tab-frontline .fl-note{font-size:11px;opacity:.72;line-height:1.5;margin-top:10px;max-width:1000px}';
+   +'#fl-tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;max-width:1320px}'
+   +'#tab-frontline .fl-top-t{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-bottom:6px}'
+   +'#tab-frontline .fl-top-r{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;padding:3px 0;font-size:12px}'
+   +'#tab-frontline .fl-top-r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+   +'#tab-frontline .fl-svg{width:100%;height:auto;max-width:1320px;display:block}'
+   +'#tab-frontline .fl-edges line{stroke:rgba(140,190,210,.18);stroke-width:1}'
+   +'#tab-frontline .fl-node{cursor:pointer}'
+   +'#tab-frontline .fl-note{font-size:11px;opacity:.72;line-height:1.5;margin-top:10px;max-width:1050px}';
   var HTML=''
    +'<div class="panel">'
    +'<div class="sec-title">Frontline - factional warfare</div>'
    +'<div class="fl-bar2">'
    +'  <div class="field"><label>Warzone</label><select id="fl-wz"><option value="am">Amarr - Minmatar</option><option value="cg">Caldari - Gallente</option><option value="all">Both</option></select></div>'
-   +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option></select></div>'
+   +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option><option value="market">Selling my item</option></select></div>'
    +'  <div class="field"><label>Find</label><input id="fl-find" type="text" placeholder="system or region"></div>'
+   +'  <div class="field" style="min-width:230px"><label>Price an item across the warzone</label><input id="fl-item" type="text" placeholder="e.g. Hail S"></div>'
+   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-dmd" class="btn">Load 24h losses</button></div>'
+   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-maptog" class="btn">Show map</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-refresh" class="btn">Refresh</button></div>'
    +'  <span id="fl-state" class="fl-note"></span>'
    +'</div>'
    +'<div id="fl-cards"></div>'
    +'</div>'
-   +'<div class="panel">'
-   +'<table><thead><tr>'
-   +'<th data-s="name" style="width:12%">System</th>'
-   +'<th data-s="sec" class="r" style="width:6%">Sec</th>'
-   +'<th data-s="region" style="width:14%">Region</th>'
-   +'<th data-s="held" style="width:10%">Held by</th>'
-   +'<th data-s="contest" style="width:10%">State</th>'
-   +'<th data-s="contest" class="r" style="width:8%">Contest</th>'
-   +'<th style="width:12%">&nbsp;</th>'
-   +'<th data-s="front" style="width:8%">Front</th>'
-   +'<th data-s="sk" class="r" style="width:7%">Kills</th>'
-   +'<th data-s="pk" class="r" style="width:6%">Pods</th>'
-   +'<th data-s="jumps" class="r" style="width:7%">Jumps</th>'
-   +'</tr></thead><tbody></tbody></table>'
-   +'<div class="fl-note">Ownership and victory points come live from ESI. Kills, pods and jumps are CCP hourly cluster aggregates, not a live feed. A system is marked <b>front</b> when it borders space held by the opposing militia, worked out from the cached stargate map. Advantage is not published by ESI, so it is not shown.</div>'
-   +'</div>';
-  function addCss(){ if($("fl-css")) return; var s=document.createElement("style"); s.id="fl-css"; s.textContent=CSS; document.head.appendChild(s); }
+   +'<div class="panel" id="fl-mappanel" hidden><div id="fl-mapbox"></div></div>'
+   +'<div class="panel"><table><thead></thead><tbody></tbody></table>'
+   +'<div class="fl-note">Ownership and victory points are live from ESI; kills and jumps are CCP hourly aggregates. <b>Lost 24h</b> and <b>ISK lost</b> come from zKillboard, one call per region, cached 30 minutes. <b>Local</b> is the cheapest sell order in that system and <b>vs hub</b> compares it with your Manufacturing hub. Advantage is not published by ESI, so it is not shown.</div></div>'
+   +'<div class="panel" id="fl-toppanel" hidden><div id="fl-tops"></div></div>';
+  function addCss(){ var s=$("fl-css"); if(!s){ s=document.createElement("style"); s.id="fl-css"; document.head.appendChild(s); } if(s.textContent!==CSS) s.textContent=CSS; }
   function panels(){ return [].slice.call(document.querySelectorAll('[id^="tab-"]')); }
   var mine=false;
   function show(){
@@ -12884,10 +13020,12 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(!state.ts && !state.loading) load(false); }
   function guard(){
     var t=$("tab-frontline"); if(!t) return;
-    var other=panels().some(function(p){ return p.id!=="tab-frontline" && !p.hidden; });
+    var other=panels().some(function(p){ return p.id!=="tab-frontline" && p.id!=="tab-frontline-none" && !p.hidden; });
     if(other) mine=false;
     var want=!mine;
-    if(t.hidden!==want) t.hidden=want; }
+    if(t.hidden!==want) t.hidden=want;
+    var mp=$("fl-mappanel"); if(mp){ var w=!state.map; if(mp.hidden!==w) mp.hidden=w; }
+    var tp=$("fl-toppanel"); if(tp){ var w2=!state.dmd; if(tp.hidden!==w2) tp.hidden=w2; } }
   function ensure(){
     if($("tab-frontline")) return true;
     var nav=document.querySelector("nav.tabs"), host=document.querySelector("main.wrap");
@@ -12901,18 +13039,25 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     sec.id="tab-frontline"; sec.hidden=true; sec.innerHTML=HTML;
     host.appendChild(sec);
     $("fl-refresh").addEventListener("click",function(){ load(true); });
-    ["fl-wz","fl-show"].forEach(function(id){ $(id).addEventListener("change",function(){ lastCards=""; paint(); }); });
+    $("fl-dmd").addEventListener("click",function(){ loadDemand(true); });
+    $("fl-maptog").addEventListener("click",function(){ state.map=!state.map; $("fl-maptog").textContent=state.map?"Hide map":"Show map"; lastMap=""; paint(); });
+    ["fl-wz","fl-show"].forEach(function(id){ $(id).addEventListener("change",function(){ lastCards=""; lastMap=""; paint(); }); });
     var tm=null;
-    $("fl-find").addEventListener("input",function(){ clearTimeout(tm); tm=setTimeout(paint,250); });
+    $("fl-find").addEventListener("input",function(){ clearTimeout(tm); tm=setTimeout(function(){ lastMap=""; paint(); },250); });
+    var ti=null;
+    $("fl-item").addEventListener("input",function(){ clearTimeout(ti); var v=$("fl-item").value; ti=setTimeout(function(){ loadItem(v); },700); });
     sec.addEventListener("click",function(e){
       var th=(e.target&&e.target.closest)?e.target.closest("th[data-s]"):null;
-      if(!th) return;
-      var s=th.getAttribute("data-s");
-      if(state.sort===s) state.dir=-state.dir; else { state.sort=s; state.dir=(s==="name"||s==="region"||s==="held")?1:-1; }
-      paint(); });
+      if(th){ var s=th.getAttribute("data-s");
+        if(state.sort===s) state.dir=-state.dir; else { state.sort=s; state.dir=(s==="name"||s==="region"||s==="held")?1:-1; }
+        paint(); return; }
+      var g=(e.target&&e.target.closest)?e.target.closest(".fl-node"):null;
+      if(g){ var id=Number(g.getAttribute("data-id"))||0;
+        state.sel=(state.sel===id?0:id); lastMap=""; paint(); } });
     return true; }
   setInterval(function(){ if(!ensure()) return; guard(); },400);
-  window.__FRONTLINE={load:load,state:function(){return state;},show:show,paint:paint};
+  window.__FRONTLINE={load:load,loadDemand:loadDemand,loadItem:loadItem,state:function(){return state;},show:show,paint:paint,
+    setMap:function(v){ state.map=!!v; lastMap=""; paint(); }};
 })();
 
 </script>
