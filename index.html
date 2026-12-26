@@ -12701,7 +12701,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function savePrefs(){
     var g=function(id){ var e=document.getElementById(id); return e?e.value:""; };
     var p=prefs();
-    p.wz=g("fl-wz"); p.show=g("fl-show"); p.item=g("fl-item"); p.stage=g("fl-stage");
+    p.wz=g("fl-scope"); p.show=g("fl-show"); p.item=g("fl-item"); p.stage=g("fl-stage");
+    p.region=g("fl-region"); p.sysin=g("fl-sysin"); p.range=g("fl-range");
     p.map=!!state.map; p.hideList=!!state.hideList; p.sort=state.sort; p.dir=state.dir;
     try{ localStorage.setItem(PKEY,JSON.stringify(p)); }catch(e){}
   }
@@ -12785,13 +12786,16 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function mapData(){ var m=ls("eveMapV2",null); return (m&&m.sys)?m:null; }
   function coords(){ var j=ls("eveJumpMapV1",null); return (j&&j.s)?j.s:null; }
   function regionNames(){ var r=ls("eveRegionsV1",[]), o={}; (r||[]).forEach(function(x){ o[x.id]=x.name; }); return o; }
-  function wzKey(){ return ($("fl-wz")||{}).value||"am"; }
-  function regionsFor(){ var w=wzKey(); return w==="all"?WZ.am.r.concat(WZ.cg.r):WZ[w].r; }
+  function wzKey(){ return scopeMode(); }
+  function regionsFor(){ var sc=scopeRegions(); if(sc) return sc;
+    var w=scopeMode(); return w==="all"?WZ.am.r.concat(WZ.cg.r):((WZ[w]&&WZ[w].r)||WZ.am.r); }
   async function load(force){
     var cached=ls(KEY,null);
     if(!force && cached && cached.ts && (Date.now()-cached.ts)<TTL && cached.rows && cached.rows.length){
-      state.rows=cached.rows; state.stats=cached.stats||[]; state.ts=cached.ts;
-      try{ snapshot(state.rows); HC=null; }catch(e){}
+      state.fwRows=cached.rows; state.kmap=cached.kmap||{}; state.jmap=cached.jmap||{};
+      rebuild();
+      state.stats=cached.stats||[]; state.ts=cached.ts;
+      try{ snapshot(state.fwRows); HC=null; }catch(e){}
       paint(); return; }
     state.loading=true; state.err=""; paint();
     try{
@@ -12806,7 +12810,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       jumps.forEach(function(j){ jByS[j.system_id]=j.ship_jumps; });
       var M=mapData(), RN=regionNames(), occ={};
       fw.forEach(function(s){ occ[s.solar_system_id]=s.occupier_faction_id; });
-      state.rows=fw.map(function(s){
+      state.kmap=kByS; state.jmap=jByS;
+      state.fwRows=fw.map(function(s){
         var id=s.solar_system_id, meta=(M&&M.sys&&M.sys[id])||null, nb=(M&&M.adj&&M.adj[id])||[];
         var front=false, touching=[];
         nb.forEach(function(x){ var o=occ[x]; if(o && o!==s.occupier_faction_id){ front=true; if(touching.indexOf(o)<0) touching.push(o); } });
@@ -12817,9 +12822,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           contest:(s.victory_points_threshold?((s.victory_points||0)/s.victory_points_threshold):0),
           front:front, touching:touching, sk:k.ship_kills||0, pk:k.pod_kills||0, jumps:jByS[id]||0};
       });
+      rebuild();
       state.stats=stats; state.ts=Date.now(); state.err="";
-      save(KEY,{ts:state.ts,rows:state.rows,stats:stats});
-      try{ snapshot(state.rows); HC=null; }catch(e){}
+      save(KEY,{ts:state.ts,rows:state.fwRows,stats:stats,kmap:kByS,jmap:jByS});
+      try{ snapshot(state.fwRows); HC=null; }catch(e){}
     }catch(e){ state.err=String(e&&e.message||e).slice(0,140); }
     state.loading=false; paint();
   }
@@ -12888,15 +12894,91 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     }catch(e){ state.item={err:String(e&&e.message||e).slice(0,100)}; }
     state.itemLoading=false; paint();
   }
+
+  /* ---------- scope: a warzone, any region, or a system with a jump radius ---------- */
+  function scopeMode(){ var e=$("fl-scope"); return (e&&e.value)||"am"; }
+  function sysIdByName(nm){
+    nm=String(nm||"").trim().toLowerCase(); if(!nm) return 0;
+    var M=mapData(); if(!M) return 0;
+    var hit=0;
+    Object.keys(M.sys).forEach(function(id){ if(!hit && String(M.sys[id][2]).toLowerCase()===nm) hit=Number(id); });
+    if(!hit) Object.keys(M.sys).forEach(function(id){ if(!hit && String(M.sys[id][2]).toLowerCase().indexOf(nm)===0) hit=Number(id); });
+    return hit;
+  }
+  function within(from,rng){
+    var M=mapData(); if(!M||!M.adj||!from) return [];
+    var seen={}, out=[], q=[[from,0]]; seen[from]=1;
+    while(q.length){ var it=q.shift(); out.push(it[0]);
+      if(it[1]>=rng) continue;
+      ((M.adj[it[0]])||[]).forEach(function(n){ if(!seen[n]){ seen[n]=1; q.push([n,it[1]+1]); } }); }
+    return out;
+  }
+  function scopeIds(){
+    var mode=scopeMode(), M=mapData();
+    if(!M) return [];
+    if(mode==="region"){
+      var rid=Number(($("fl-region")||{}).value||0), out=[];
+      Object.keys(M.sys).forEach(function(id){ if(M.sys[id][1]===rid) out.push(Number(id)); });
+      return out;
+    }
+    if(mode==="system"){
+      var from=sysIdByName(($("fl-sysin")||{}).value);
+      var rng=Math.max(0,Math.min(15,Number(($("fl-range")||{}).value||4)));
+      return within(from,rng);
+    }
+    return null; /* warzone modes use the FW list */
+  }
+  function rebuild(){
+    var M=mapData(), RN=regionNames();
+    var fwBy={}; (state.fwRows||[]).forEach(function(r){ fwBy[r.id]=r; });
+    var ids=scopeIds();
+    if(ids===null){ state.rows=(state.fwRows||[]).slice(); state.hasFw=true; return; }
+    var km=state.kmap||{}, jm=state.jmap||{}, any=false;
+    state.rows=ids.map(function(id){
+      var f=fwBy[id];
+      if(f){ any=true; return f; }
+      var m=M&&M.sys&&M.sys[id];
+      var k=km[id]||{};
+      return {id:id, name:m?m[2]:("System "+id), sec:m?(m[0]/10):null, region:m?(RN[m[1]]||""):"",
+        owner:0, occ:0, st:"", vp:0, vpMax:0, contest:0, front:false, touching:[],
+        sk:k.ship_kills||0, pk:k.pod_kills||0, jumps:jm[id]||0, nofw:true};
+    });
+    state.hasFw=any;
+  }
+  function scopeRegions(){
+    var mode=scopeMode(), M=mapData();
+    if(mode!=="region" && mode!=="system") return null;
+    var ids=scopeIds()||[], set={};
+    ids.forEach(function(id){ var m=M&&M.sys&&M.sys[id]; if(m) set[m[1]]=1; });
+    return Object.keys(set).map(Number);
+  }
+  function scopeLabel(){
+    var mode=scopeMode();
+    if(mode==="region"){ var s=$("fl-region"); return s?(s.options[s.selectedIndex]||{}).text||"region":"region"; }
+    if(mode==="system"){ return (($("fl-sysin")||{}).value||"system")+" +"+(($("fl-range")||{}).value||4); }
+    return mode==="all"?"both warzones":(mode==="am"?"Amarr - Minmatar":"Caldari - Gallente");
+  }
+  function syncScopeUi(){
+    var mode=scopeMode();
+    var rw=$("fl-regionwrap"), sw=$("fl-syswrap");
+    if(rw){ var a=(mode!=="region"); if(rw.hidden!==a) rw.hidden=a; }
+    if(sw){ var b=(mode!=="system"); if(sw.hidden!==b) sw.hidden=b; }
+    var rs=$("fl-region");
+    if(rs && !rs.options.length){
+      var regs=ls("eveRegionsV1",[]).slice().sort(function(x,y){ return String(x.name).localeCompare(String(y.name)); });
+      rs.innerHTML=regs.map(function(x){ return '<option value="'+x.id+'">'+esc(x.name)+"</option>"; }).join("");
+      var p=prefs(); if(p.region) rs.value=p.region;
+    }
+  }
   function wzOf(r){
     if(WZ.am.f.indexOf(r.occ)>=0 || WZ.am.f.indexOf(r.owner)>=0) return "am";
     if(WZ.cg.f.indexOf(r.occ)>=0 || WZ.cg.f.indexOf(r.owner)>=0) return "cg";
     return ""; }
   function visible(){
-    var wz=wzKey(), show=($("fl-show")||{}).value||"all";
+    var wz=scopeMode(), show=($("fl-show")||{}).value||"all";
     var q=(($("fl-find")||{}).value||"").trim().toLowerCase();
     return state.rows.filter(function(r){
-      if(wz!=="all" && wzOf(r)!==wz) return false;
+      if((wz==="am"||wz==="cg") && wzOf(r)!==wz) return false;
       if(show==="front" && !r.front) return false;
       if(show==="contested" && !(r.contest>0)) return false;
       if(show==="vuln" && r.st!=="vulnerable") return false;
@@ -12925,7 +13007,16 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     margin:function(a,b){ var x=marginOf(a), y=marginOf(b); return (x===null?-9:x)-(y===null?-9:y); } };
   function bar(v,col){ var w=Math.max(0,Math.min(100,v*100)); return '<span class="fl-bar"><i style="width:'+w.toFixed(1)+'%;background:'+col+'"></i></span>'; }
   function statsHtml(){
-    var wz=wzKey(), fl=(wz==="all")?[500001,500002,500003,500004]:WZ[wz].f;
+    var wz=scopeMode();
+    if(wz==="region"||wz==="system"){
+      var rows=state.rows||[], k1=0, j1=0, fwn=0;
+      rows.forEach(function(r){ k1+=r.sk||0; j1+=r.jumps||0; if(!r.nofw) fwn++; });
+      var h2='<div class="fl-card"><div class="fl-card-t">'+esc(scopeLabel())+'</div><div class="fl-card-v">'+n0(rows.length)+' <span>systems</span></div>'
+        +'<div class="fl-card-s">'+n0(k1)+" ship kills and "+n0(j1)+" jumps in the last hour"+(fwn?(" \u00b7 "+fwn+" in factional warfare"):"")+"</div></div>";
+      if(state.dmd) h2+='<div class="fl-card"><div class="fl-card-t" style="color:#ef8a8a">Destroyed 24h</div><div class="fl-card-v">'+isk(state.dmd.total)+' <span>ISK</span></div><div class="fl-card-s">'+n0(state.dmd.n)+" losses in scope</div></div>";
+      return h2;
+    }
+    var fl=(wz==="all")?[500001,500002,500003,500004]:WZ[wz].f;
     var by={}; (state.stats||[]).forEach(function(s){ by[s.faction_id]=s; });
     var h=fl.map(function(f){ var s=by[f]; if(!s) return "";
       return '<div class="fl-card"><div class="fl-card-t" style="color:'+FCOL[f]+'">'+esc(MIL[f]||f)+"</div>"
@@ -12958,24 +13049,24 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(cbox&&lastCards!==cards){ cbox.innerHTML=cards; lastCards=cards; }
     var tops=topHtml(), tbox=$("fl-tops");
     if(tbox&&lastTop!==tops){ tbox.innerHTML=tops; lastTop=tops; }
-    var hasD=!!state.dmd, hasI=!!(state.item&&state.item.bySys);
+    var hasD=!!state.dmd, hasI=!!(state.item&&state.item.bySys), hasFw=!!state.hasFw;
     var head='<tr><th data-s="name" style="width:11%">System</th>'
       +'<th data-s="sec" class="r" style="width:5%">Sec</th>'
       +'<th data-s="region" style="width:10%">Region</th>'
-      +'<th data-s="held" style="width:9%">Held by</th>'
-      +'<th data-s="state" style="width:9%">State</th>'
-      +'<th data-s="contest" class="r" style="width:7%">Contest</th>'
-      +'<th style="width:9%">&nbsp;</th>'
-      +'<th data-s="front" style="width:7%">Front</th>'
+      +(hasFw?('<th data-s="held" style="width:9%">Held by</th>'
+        +'<th data-s="state" style="width:9%">State</th>'
+        +'<th data-s="contest" class="r" style="width:7%">Contest</th>'
+        +'<th style="width:9%">&nbsp;</th>'
+        +'<th data-s="front" style="width:7%">Front</th>'):"")
       +'<th data-s="sk" class="r" style="width:6%">Kills</th>'
       +(hasD?'<th data-s="lost" class="r" style="width:7%">Lost 24h</th><th data-s="isklost" class="r" style="width:8%">ISK lost</th>':"")
       +(hasI?'<th data-s="local" class="r" style="width:9%">Local</th><th data-s="margin" class="r" style="width:7%">vs hub</th>':"")
-      +'<th data-s="trend" class="r" style="width:7%">24h \u0394</th>'
+      +(hasFw?'<th data-s="trend" class="r" style="width:7%">24h \u0394</th>':"")
       +'<th data-s="jumps" class="r" style="width:6%">Traffic</th>'
       +(HOPS.from?'<th data-s="hops" class="r" style="width:6%">Jumps</th>':"")+'</tr>';
     var th=document.querySelector("#tab-frontline thead");
     if(th&&th.innerHTML!==head) th.innerHTML=head;
-    var ncol=10+(hasD?2:0)+(hasI?2:0)+1+(HOPS.from?1:0);
+    var ncol=4+(hasFw?6:0)+(hasD?2:0)+(hasI?2:0)+1+(HOPS.from?1:0);
     var body=document.querySelector("#tab-frontline tbody"); if(!body) return;
     var rows=visible().slice(), cmp=SORTS[state.sort]||SORTS.contest;
     rows.sort(function(a,b){ return cmp(a,b)*state.dir; });
@@ -12992,18 +13083,19 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           +'<td class="fl-sys">'+esc(r.name)+(flipped?' <span class="fl-flag" title="Flipped from its original owner">\u25cf</span>':"")+"</td>"
           +'<td class="r" style="color:'+secCol+'">'+secTxt+"</td>"
           +"<td>"+esc(r.region)+"</td>"
-          +'<td><span class="fl-mil" style="color:'+col+';background:'+col+'22;border-color:'+col+'55">'+esc(MIL[r.occ]||r.occ)+"</span></td>"
-          +'<td><span class="fl-st fl-'+esc(r.st)+'">'+esc(r.st)+"</span></td>"
-          +'<td class="r">'+(r.vpMax?pct(r.contest):"-")+"</td>"
-          +"<td>"+(r.vpMax?bar(r.contest,col):"")+"</td>"
-          +"<td>"+(r.front?'<span class="fl-front" title="Borders '+esc(r.touching.map(function(f){return MIL[f]||f;}).join(", "))+' space">front</span>':"")+"</td>"
+          +(hasFw?(( r.nofw?'<td></td><td></td><td class="r"></td><td></td><td></td>':
+              ('<td><span class="fl-mil" style="color:'+col+';background:'+col+'22;border-color:'+col+'55">'+esc(MIL[r.occ]||r.occ)+"</span></td>"
+              +'<td><span class="fl-st fl-'+esc(r.st)+'">'+esc(r.st)+"</span></td>"
+              +'<td class="r">'+(r.vpMax?pct(r.contest):"-")+"</td>"
+              +"<td>"+(r.vpMax?bar(r.contest,col):"")+"</td>"
+              +"<td>"+(r.front?'<span class="fl-front" title="Borders '+esc(r.touching.map(function(f){return MIL[f]||f;}).join(", "))+' space">front</span>':"")+"</td>"))):"")
           +'<td class="r">'+(r.sk||"")+"</td>"
           +(hasD?('<td class="r">'+(d&&d.n?n0(d.n):"")+'</td><td class="r">'+(d&&d.isk?isk(d.isk):"")+"</td>"):"")
           +(hasI?('<td class="r" title="'+(m?n0(m.units)+" units in "+m.orders+" order(s)":"")+'">'+(m?n0(Math.round(m.price)):"\u2014")+"</td>"
                  +'<td class="r" style="color:'+(mg===null?"inherit":(mg>0?"#8fe0a8":"#ef8a8a"))+'">'+(mg===null?"\u2014":((mg>0?"+":"")+pct(mg)))+"</td>"):"")
-          +(function(){ var tr=trendOf(r); if(!tr) return '<td class="r" style="opacity:.35">-</td>';
+          +(!hasFw?"":(function(){ var tr=trendOf(r); if(!tr) return '<td class="r" style="opacity:.35">-</td>';
             var cc=tr.d>0.2?"#ff9f6b":(tr.d<-0.2?"#8fe0a8":"#8fa3ad");
-            return '<td class="r" title="over the last '+tr.hours+'h"><span style="color:'+cc+'">'+(tr.d>0?"+":"")+tr.d.toFixed(1)+(tr.flip?" *":"")+'</span></td>'; })()
+            return '<td class="r" title="over the last '+tr.hours+'h"><span style="color:'+cc+'">'+(tr.d>0?"+":"")+tr.d.toFixed(1)+(tr.flip?" *":"")+'</span></td>'; })())
           +'<td class="r">'+n0(r.jumps)+"</td>"
           +(HOPS.from?('<td class="r">'+(function(){ var hp=hopsOf(r); return hp===null?'<span style="opacity:.35">-</span>':hp; })()+"</td>"):"")
           +"</tr>"; }).join("");
@@ -13540,7 +13632,12 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div class="panel">'
    +'<div class="sec-title">Frontline - factional warfare</div>'
    +'<div class="fl-bar2">'
-   +'  <div class="field"><label>Warzone</label><select id="fl-wz"><option value="am">Amarr - Minmatar</option><option value="cg">Caldari - Gallente</option><option value="all">Both</option></select></div>'
+   +'  <div class="field"><label>Scope</label><select id="fl-scope">'
+   +'<option value="am">Warzone: Amarr - Minmatar</option><option value="cg">Warzone: Caldari - Gallente</option><option value="all">Warzone: both</option>'
+   +'<option value="region">A region\u2026</option><option value="system">A system + jumps\u2026</option></select></div>'
+   +'  <div class="field" id="fl-regionwrap" hidden><label>Region</label><select id="fl-region"></select></div>'
+   +'  <div class="field" id="fl-syswrap" hidden style="min-width:220px"><label>System and range</label>'
+   +'    <div style="display:flex;gap:6px"><input id="fl-sysin" type="text" placeholder="e.g. Amamake" style="flex:1;min-width:0"><input id="fl-range" type="number" min="0" max="15" value="4" style="width:58px"></div></div>'
    +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option><option value="movers">Moving (24h)</option><option value="market">Selling my item</option></select></div>'
    +'  <div class="field"><label>Find</label><input id="fl-find" type="text" placeholder="system or region"></div>'
    +'  <div class="field"><label>Jumps from</label><input id="fl-stage" type="text" placeholder="e.g. Amarr"></div>'
@@ -13656,7 +13753,12 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     sec.addEventListener("pointerleave",function(){ var tip=$("fl-tip"); if(tip&&!tip.hidden){ tip.hidden=true; tipId=0; } });
     (function restore(){
       var p=prefs();
-      if(p.wz) $("fl-wz").value=p.wz;
+      if(p.wz) $("fl-scope").value=p.wz;
+      syncScopeUi();
+      if(p.region && $("fl-region")) $("fl-region").value=p.region;
+      if(p.sysin) $("fl-sysin").value=p.sysin;
+      if(p.range) $("fl-range").value=p.range;
+      syncScopeUi(); rebuild();
       if(p.show) $("fl-show").value=p.show;
       if(p.stage) $("fl-stage").value=p.stage;
       if(p.item) $("fl-item").value=p.item;
@@ -13691,13 +13793,21 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     sec.addEventListener("pointerup",endDrag); sec.addEventListener("pointercancel",endDrag);
     sec.addEventListener("pointerleave",endDrag);
     $("fl-show").addEventListener("change",function(){ lastCards=""; lastMap=""; savePrefs(); paint(); });
-    $("fl-wz").addEventListener("change",function(){
+    function scopeChanged(){
       FEED=[]; SEEN={}; PULSE=[]; FIRSTPOLL=true; LASTPOLL=0;
       HAUL={rows:null,loading:false,ts:0,err:""}; lastHaul="";
-      state.dmd=null; state.sel=0; lastCards=""; lastMap=""; lastTop="";
-      savePrefs(); paint(); drawFeed(); drawPulses();
+      state.dmd=null; state.sel=0; state.item=null;
+      lastCards=""; lastMap=""; lastTop=""; LAYOUT.key="";
+      syncScopeUi(); rebuild(); savePrefs(); paint(); drawFeed(); drawPulses();
       if(state.live) pollLive();
-    });
+    }
+    $("fl-scope").addEventListener("change",scopeChanged);
+    $("fl-region").addEventListener("change",scopeChanged);
+    var sysTm=null;
+    $("fl-sysin").addEventListener("input",function(){ clearTimeout(sysTm); sysTm=setTimeout(scopeChanged,500); });
+    $("fl-range").addEventListener("change",scopeChanged);
+    syncScopeUi();
+
     var stTm=null;
     $("fl-stage").addEventListener("input",function(){ clearTimeout(stTm); stTm=setTimeout(function(){ HOPS={from:0,map:null}; hopsMap(); savePrefs(); lastMap=""; paint(); },400); });
     var tm=null;
