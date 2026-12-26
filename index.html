@@ -12942,7 +12942,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(!state.dmd) return "";
     function list(a,label){ return '<div class="fl-top"><div class="fl-top-t">'+label+"</div>"
       + a.map(function(x){ return '<div class="fl-top-r"><span>'+esc(state.dmd.names[x.id]||("Type "+x.id))+"</span><b>"+n0(x.q)+"</b></div>"; }).join("")+"</div>"; }
-    return list(state.dmd.ships,"Hulls lost 24h")+list(state.dmd.items,"Fitted modules and charges lost 24h"); }
+    return '<div class="fl-note" style="margin:0 0 10px">These counts cover the selected warzone over the last 24 hours. The Build Demand tab counts the whole cluster over its own window, so the two will not match. Click a row to open it in Manufacturing.</div>'
+      + list(state.dmd.ships,"Hulls lost 24h")+list(state.dmd.items,"Fitted modules and charges lost 24h"); }
   var lastTable="", lastCards="", lastTop="", lastMap="";
   function paint(){
     var t=$("tab-frontline"); if(!t) return;
@@ -13010,6 +13011,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(lastTable!==html){ body.innerHTML=html; lastTable=html; }
     drawMap();
     detailHtml();
+    paintHaul();
   }
 
   var VIEW={k:1,tx:0,ty:0}, PULSE=[], SEEN={}, FEED=[], liveTimer=null;
@@ -13373,6 +13375,14 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-drow{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;font-size:12px;padding:2px 0}'
    +'#tab-frontline .fl-dkills{margin-top:16px;max-width:560px}'
    +'#tab-frontline .fl-spark{display:block;margin-top:4px;background:rgba(255,255,255,.03);border-radius:3px}'
+   +'#tab-frontline .fl-haultab{width:100%;max-width:1100px;border-collapse:collapse;margin-top:8px}'
+   +'#tab-frontline .fl-haultab th{font-size:10px;letter-spacing:.07em;text-transform:uppercase;opacity:.7;text-align:left;padding:6px 9px;cursor:default}'
+   +'#tab-frontline .fl-haultab td{padding:6px 9px;height:34px;white-space:nowrap}'
+   +'#tab-frontline .fl-haultab tbody tr{cursor:pointer}'
+   +'#tab-frontline .fl-haultab tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
+   +'#tab-frontline .fl-haultab tbody tr:hover{background:rgba(84,194,218,.1)}'
+   +'#tab-frontline #fl-tops .fl-top-r{cursor:pointer}'
+   +'#tab-frontline #fl-tops .fl-top-r:hover{background:rgba(84,194,218,.1)}'
    +'#tab-frontline .fl-st{font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}'
    +'#tab-frontline .fl-st{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;letter-spacing:.06em;text-transform:uppercase}'
    +'#tab-frontline .fl-uncontested{color:#8fa3ad;background:rgba(143,163,173,.12)}'
@@ -13392,6 +13402,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-dmd" class="btn">Load 24h losses</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-maptog" class="btn">Show map</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-live" class="btn">Go live</button></div>'
+   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-haulbtn" class="btn">What to haul</button></div>'
    +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-refresh" class="btn">Refresh</button></div>'
    +'  <span id="fl-state" class="fl-note"></span>'
    +'</div>'
@@ -13401,6 +13412,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div class="panel" id="fl-detailpanel" hidden><div id="fl-detail"></div></div>'
    +'<div class="panel"><table><thead></thead><tbody></tbody></table>'
    +'<div class="fl-note">Ownership and victory points are live from ESI; kills and jumps are CCP hourly aggregates. <b>Lost 24h</b> and <b>ISK lost</b> come from zKillboard, one call per region, cached 30 minutes. <b>Local</b> is the cheapest sell order in that system and <b>vs hub</b> compares it with your Manufacturing hub. Advantage is not published by ESI, so it is not shown.</div></div>'
+   +'<div class="panel" id="fl-haulpanel" hidden><div id="fl-haul"></div></div>'
    +'<div class="panel" id="fl-toppanel" hidden><div id="fl-tops"></div></div>';
   function addCss(){ var s=$("fl-css"); if(!s){ s=document.createElement("style"); s.id="fl-css"; document.head.appendChild(s); } if(s.textContent!==CSS) s.textContent=CSS; }
   function panels(){ return [].slice.call(document.querySelectorAll('[id^="tab-"]')); }
@@ -13439,6 +13451,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     $("fl-dmd").addEventListener("click",function(){ loadDemand(true); });
     $("fl-maptog").addEventListener("click",function(){ state.map=!state.map; $("fl-maptog").textContent=state.map?"Hide map":"Show map"; lastMap=""; savePrefs(); paint(); });
     $("fl-live").addEventListener("click",function(){ setLive(!state.live); });
+    $("fl-haulbtn").addEventListener("click",function(){ loadHaul(); });
     var tipId=0;
     function rowById(id){ var h=null; state.rows.forEach(function(x){ if(x.id===id) h=x; }); return h; }
     function tipFor(r){
@@ -13539,6 +13552,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         if(z==="in") zoomAt(cx,cy,1.35); else if(z==="out") zoomAt(cx,cy,1/1.35); else resetView();
         return; }
       if(e.target&&e.target.id==="fl-dclose"){ state.sel=0; lastMap=""; paint(); return; }
+      var hr=(e.target&&e.target.closest)?e.target.closest(".fl-haulrow"):null;
+      if(hr){ openInManufacturing(hr.getAttribute("data-name")); return; }
+      var tp=(e.target&&e.target.closest)?e.target.closest("#fl-tops .fl-top-r"):null;
+      if(tp){ var sp=tp.querySelector("span"); if(sp) openInManufacturing(sp.textContent.trim()); return; }
       var g=(e.target&&e.target.closest)?e.target.closest(".fl-node"):null;
       if(g){ var id=Number(g.getAttribute("data-id"))||0;
         state.sel=(state.sel===id?0:id); lastMap=""; paint(); return; }
@@ -13547,7 +13564,15 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         var hit=null; state.rows.forEach(function(x){ if(x.name===nm) hit=x; });
         if(hit){ state.sel=(state.sel===hit.id?0:hit.id); lastMap=""; paint(); } } });
     return true; }
-  setInterval(function(){ if(!ensure()) return; guard();
+  function demandNote(){
+    var d=document.getElementById("tab-demand"); if(!d || document.getElementById("fl-xlink")) return;
+    var p=d.querySelector(".panel"); if(!p) return;
+    var n=document.createElement("div");
+    n.id="fl-xlink"; n.className="fl-note"; n.style.cssText="font-size:11px;opacity:.72;line-height:1.5;margin-top:10px";
+    n.innerHTML='This counts destruction across the cluster. For losses inside a factional warfare warzone, with local supply and prices alongside, see <b>Intel \u2192 Frontline</b>.';
+    p.appendChild(n);
+  }
+  setInterval(function(){ if(!ensure()) return; guard(); demandNote();
     var t=$("tab-frontline");
     if(t && !t.hidden && state.map && (PULSE.length||state.live)){ drawPulses(); }
   },400);
@@ -13557,7 +13582,90 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var t=$("tab-frontline"); if(!t||t.hidden||!state.map) return;
     clearTimeout(rzTm); rzTm=setTimeout(function(){ lastMap=""; paint(); },220);
   });
-  window.__FRONTLINE={load:load,loadDemand:loadDemand,loadItem:loadItem,state:function(){return state;},show:show,paint:paint,
+
+  /* ---- haul shortlist: what the warzone is burning that it cannot buy locally ---- */
+  var HAUL={rows:null,loading:false,ts:0,err:""};
+  function hubRegion2(){ var h=document.getElementById("hub"); return HUBREG[(h&&h.value)||"jita"]||10000002; }
+  async function loadHaul(){
+    if(!state.dmd){ HAUL.err="Load the 24h losses first."; paintHaul(); return; }
+    HAUL.loading=true; HAUL.err=""; paintHaul();
+    try{
+      var want=[];
+      (state.dmd.items||[]).slice(0,10).forEach(function(x){ want.push({id:x.id,lost:x.q,kind:"module"}); });
+      (state.dmd.ships||[]).slice(0,6).forEach(function(x){ if(x.id!==670) want.push({id:x.id,lost:x.q,kind:"hull"}); });
+      var regs=regionsFor(), sysSet={};
+      state.rows.forEach(function(r){ var w=wzKey(); if(w==="all"||wzOf(r)===w) sysSet[r.id]=1; });
+      var out=[];
+      for(var i=0;i<want.length;i+=3){
+        var batch=want.slice(i,i+3);
+        var res=await Promise.all(batch.map(async function(it){
+          var lists=await Promise.all(regs.map(function(rg){
+            return fetch("https://esi.evetech.net/latest/markets/"+rg+"/orders/?order_type=sell&type_id="+it.id)
+              .then(function(x){return x.json();}).catch(function(){return [];}); }));
+          var units=0, best=Infinity, sys={};
+          lists.forEach(function(o){ (o||[]).forEach(function(x){
+            if(!sysSet[x.system_id]) return;
+            units+=x.volume_remain||0; sys[x.system_id]=1;
+            if(x.price<best) best=x.price; }); });
+          return {id:it.id, lost:it.lost, kind:it.kind, units:units, best:(best===Infinity?null:best), sys:Object.keys(sys).length};
+        }));
+        out=out.concat(res);
+      }
+      var hub={};
+      try{ hub=await window.__PXFIX.market(out.map(function(o){return o.id;}),hubRegion2(),10); }catch(e){}
+      out.forEach(function(o){ o.hub=Number(hub[o.id])||0;
+        o.cover=(o.lost>0)?(o.units/o.lost):null;
+        o.spread=(o.best&&o.hub)?((o.best-o.hub)/o.hub):null; });
+      out.sort(function(a,b){ var x=(a.cover===null?9e9:a.cover), y=(b.cover===null?9e9:b.cover); return x-y; });
+      HAUL.rows=out; HAUL.ts=Date.now();
+    }catch(e){ HAUL.err=String(e&&e.message||e).slice(0,120); }
+    HAUL.loading=false; paintHaul();
+  }
+  var lastHaul="";
+  function paintHaul(){
+    var box=$("fl-haul"); if(!box) return;
+    var p=$("fl-haulpanel");
+    var hasAny=!!(HAUL.rows||HAUL.loading||HAUL.err);
+    if(p){ var w=!hasAny; if(p.hidden!==w) p.hidden=w; }
+    var h="";
+    if(HAUL.loading) h='<div class="fl-top-t">Working out what the warzone is short of...</div>';
+    else if(HAUL.err) h='<div class="fl-top-t">'+esc(HAUL.err)+"</div>";
+    else if(HAUL.rows){
+      var hubN=(document.getElementById("hub")||{}).value||"jita";
+      h='<div class="fl-top-t">What the warzone is short of - supply against 24h losses, priced from '+esc(hubN)+"</div>"
+       +'<table class="fl-haultab"><thead><tr><th>Item</th><th class="r">Lost 24h</th><th class="r">On sale</th>'
+       +'<th class="r">Days of cover</th><th class="r">Systems</th><th class="r">Best local</th><th class="r">'+esc(hubN)+'</th><th class="r">Spread</th></tr></thead><tbody>'
+       + HAUL.rows.map(function(o){
+           var cov=o.cover;
+           var cc=(cov===null||cov<1)?"#ff6b6b":(cov<4?"#ffb84d":"#8fa3ad");
+           return '<tr class="fl-haulrow" data-name="'+esc(state.dmd.names[o.id]||"")+'">'
+             +"<td>"+esc(state.dmd.names[o.id]||("Type "+o.id))+(o.kind==="hull"?' <span class="fl-badge">HULL</span>':"")+"</td>"
+             +'<td class="r">'+n0(o.lost)+"</td>"
+             +'<td class="r">'+(o.units?n0(o.units):'<span style="opacity:.4">none</span>')+"</td>"
+             +'<td class="r" style="color:'+cc+'">'+(cov===null?"-":(cov<0.05?"<0.1":cov.toFixed(1)))+"</td>"
+             +'<td class="r">'+(o.sys||"")+"</td>"
+             +'<td class="r">'+(o.best?n0(Math.round(o.best)):"-")+"</td>"
+             +'<td class="r">'+(o.hub?n0(Math.round(o.hub)):"-")+"</td>"
+             +'<td class="r" style="color:'+((o.spread||0)>0?"#8fe0a8":"#ef8a8a")+'">'+(o.spread===null?"-":(((o.spread>0)?"+":"")+pct(o.spread)))+"</td></tr>"; }).join("")
+       +'</tbody></table>'
+       +'<div class="fl-note">Days of cover is the units on sale in the warzone divided by what was destroyed in the last 24 hours. Under one day means the front is burning it faster than the market is replacing it. Click a row to open that item in the Manufacturing tab.</div>';
+    }
+    if(lastHaul!==h){ box.innerHTML=h; lastHaul=h; }
+  }
+  function openInManufacturing(name){
+    if(!name) return;
+    var b=document.querySelector('button.tab[data-tab="calc"]');
+    if(b) b.click();
+    setTimeout(function(){
+      var inp=document.getElementById("search");
+      if(!inp) return;
+      inp.focus(); inp.value=name;
+      inp.dispatchEvent(new Event("input",{bubbles:true}));
+      setTimeout(function(){ ["ArrowDown","Enter"].forEach(function(k){ inp.dispatchEvent(new KeyboardEvent("keydown",{key:k,bubbles:true})); }); },1200);
+      try{ window.scrollTo(0,0); }catch(e){}
+    },250);
+  }
+  window.__FRONTLINE={load:load,loadDemand:loadDemand,loadItem:loadItem,loadHaul:loadHaul,haul:function(){return HAUL;},state:function(){return state;},show:show,paint:paint,
     setMap:function(v){ state.map=!!v; lastMap=""; paint(); }};
 })();
 
