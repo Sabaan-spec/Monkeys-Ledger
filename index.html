@@ -13059,10 +13059,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+3+na*22).toFixed(1)+'" fill="none" stroke="#ffd1d1" stroke-opacity="'+(0.45*(1-na)).toFixed(2)+'" stroke-width="1.2" vector-effect="non-scaling-stroke"/>';
       /* one category bracket per kill, in a ring that keeps a constant screen size */
       var k=(typeof VIEW!=="undefined"&&VIEW.k)?VIEW.k:1;
-      var px=17/k, ring=base+(19/k), show=list.slice(-6), n=Math.max(4,show.length);
+      var px=17/k, ring=base+(26/k), show=list.slice(-6);
+      var cnt=show.length, span=Math.PI*0.74, start=Math.PI*0.13;
       show.forEach(function(p,ix){
-        /* start at the bottom so the system label above stays clear */
-        var a=(Math.PI/2)+(ix*2*Math.PI/n);
+        /* fan them across the lower arc so the system name above stays readable */
+        var a=(cnt===1)?(Math.PI/2):(start+ix*(span/(cnt-1)));
         var pa=(now-p.t)/LIFE;
         var cat=p.cat||"frigate";
         var fresh=(now-p.t)<6000;
