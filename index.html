@@ -12760,10 +12760,12 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/86400/")
           .then(function(r){return r.json();}).catch(function(){return [];});
         (arr||[]).forEach(function(k){
+          if(!k) return;
           var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
           var v=(k.zkb&&k.zkb.totalValue)||0;
-          var b=bySys[sid]||(bySys[sid]={n:0,isk:0,npc:0});
+          var b=bySys[sid]||(bySys[sid]={n:0,isk:0,npc:0,kills:[]});
           b.n++; b.isk+=v; if(k.zkb&&k.zkb.npc) b.npc++;
+          if(b.kills.length<8) b.kills.push({ship:(k.victim&&k.victim.ship_type_id)||0,isk:v,t:Date.parse(k.killmail_time)||Date.now()});
           total+=v; n++;
           var st=k.victim&&k.victim.ship_type_id;
           if(st) ships[st]=(ships[st]||0)+1;
@@ -12918,6 +12920,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     }
     if(lastTable!==html){ body.innerHTML=html; lastTable=html; }
     drawMap();
+    detailHtml();
   }
 
   var VIEW={k:1,tx:0,ty:0}, PULSE=[], SEEN={}, FEED=[], liveTimer=null;
@@ -12949,8 +12952,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       var c=pos[p.sys]; if(!c) return "";
       var age=(now-p.t)/22000;
       var r=8+age*46;
+      var cls=p.cls||"";
       return '<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+r.toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-opacity="'+(0.85*(1-age)).toFixed(2)+'" stroke-width="2" vector-effect="non-scaling-stroke"/>'
-        +'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="4" fill="#ff8a8a" fill-opacity="'+(0.9*(1-age)).toFixed(2)+'"/>';
+        +'<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="4" fill="#ff8a8a" fill-opacity="'+(0.9*(1-age)).toFixed(2)+'"/>'
+        +(cls?('<text class="fl-cls" x="'+(c.x+10).toFixed(1)+'" y="'+(c.y-10).toFixed(1)+'" fill-opacity="'+(1-age).toFixed(2)+'">'+cls+'</text>'):'');
     }).join("");
     if(g.innerHTML!==h) g.innerHTML=h;
   }
@@ -12964,15 +12969,17 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/900/")
         .then(function(r){return r.json();}).catch(function(){return [];});
       (arr||[]).forEach(function(k){
+        if(!k) return;
         var id=k.killmail_id; if(!id||SEEN[id]) return;
         SEEN[id]=1;
         var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
         fresh++;
-        PULSE.push({sys:sid,t:Date.now()});
+        PULSE.push({sys:sid,t:Date.now(),cls:shipClass((k.victim&&k.victim.ship_type_id)||0)});
         FEED.unshift({t:Date.now(), sys:inWz[sid].name, ship:k.victim&&k.victim.ship_type_id,
           isk:(k.zkb&&k.zkb.totalValue)||0, fac:k.victim&&k.victim.faction_id});
-        if(state.dmd&&state.dmd.bySys){ var b=state.dmd.bySys[sid]||(state.dmd.bySys[sid]={n:0,isk:0,npc:0});
-          b.n++; b.isk+=(k.zkb&&k.zkb.totalValue)||0; state.dmd.n++; state.dmd.total+=(k.zkb&&k.zkb.totalValue)||0; }
+        if(state.dmd&&state.dmd.bySys){ var b=state.dmd.bySys[sid]||(state.dmd.bySys[sid]={n:0,isk:0,npc:0,kills:[]});
+          b.n++; b.isk+=(k.zkb&&k.zkb.totalValue)||0; state.dmd.n++; state.dmd.total+=(k.zkb&&k.zkb.totalValue)||0;
+          b.kills=b.kills||[]; b.kills.unshift({ship:(k.victim&&k.victim.ship_type_id)||0,isk:(k.zkb&&k.zkb.totalValue)||0,t:Date.now()}); b.kills=b.kills.slice(0,8); }
       });
     }
     FEED=FEED.slice(0,40);
@@ -13010,6 +13017,67 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     drawFeed();
   }
 
+
+  var CLSRX=[[/capsule|pod/i,"POD"],[/dreadnought|carrier|supercarrier|titan|force auxiliary|capital industrial|lancer/i,"CAP"],
+    [/freighter|industrial|transport|hauler|blockade/i,"IND"],[/battlecruiser|command ship/i,"BC"],
+    [/battleship|marauder|black ops/i,"BS"],[/cruiser|logistics|recon|strategic/i,"CRU"],
+    [/destroyer|interdictor/i,"DST"],[/frigate|corvette|shuttle|interceptor|covert|stealth|electronic attack/i,"FRG"]];
+  var GIDX=null;
+  function shipClass(tid){
+    if(!tid) return "";
+    if(!GIDX){ GIDX={}; var idx=ls("eveCatIdxV1",null);
+      if(idx&&idx.groups) idx.groups.forEach(function(g){ (g.types||[]).forEach(function(t){ GIDX[t]=g.name; }); }); }
+    var gn=GIDX[tid]||""; if(!gn) return "";
+    for(var i=0;i<CLSRX.length;i++){ if(CLSRX[i][0].test(gn)) return CLSRX[i][1]; }
+    return ""; }
+  function detailHtml(){
+    var el=$("fl-detail"); if(!el) return;
+    var r=null; state.rows.forEach(function(x){ if(x.id===state.sel) r=x; });
+    var p=$("fl-detailpanel");
+    if(!r){ if(el.innerHTML!==""){ el.innerHTML=""; } if(p&&!p.hidden) p.hidden=true; return; }
+    if(p&&p.hidden) p.hidden=false;
+    var d=dmdOf(r), m=mktOf(r);
+    var col=FCOL[r.occ]||"#9fb4c0";
+    var h='<div class="fl-dhead"><b style="color:'+col+'">'+esc(r.name)+'</b>'
+      +'<span class="fl-dsub">occupier: '+esc(MIL[r.occ]||"-")+(r.owner!==r.occ?(" - original owner "+esc(MIL[r.owner]||"-")):"")+'</span>'
+      +'<span class="fl-st fl-'+esc(r.st)+'">'+esc(r.st)+"</span>"
+      +(r.front?'<span class="fl-front">front</span>':"")
+      +'<button type="button" id="fl-dclose">close</button></div>'
+      +'<div class="fl-dgrid">'
+      +'<div class="fl-dcell"><label>Contested</label><div class="fl-dbig">'+(r.vpMax?pct(r.contest):"-")+"</div>"
+        +(r.vpMax?bar(r.contest,col)+'<div class="fl-dsub">'+n0(r.vp)+" / "+n0(r.vpMax)+" VP</div>":"")+"</div>"
+      +'<div class="fl-dcell"><label>Last hour</label><div class="fl-drow"><span>Ship kills</span><b>'+n0(r.sk)+"</b></div>"
+        +'<div class="fl-drow"><span>Pods</span><b>'+n0(r.pk)+"</b></div>"
+        +'<div class="fl-drow"><span>Jumps</span><b>'+n0(r.jumps)+"</b></div>"
+        +'<div class="fl-drow"><span>Security</span><b>'+(r.sec===null?"-":r.sec.toFixed(1))+"</b></div></div>"
+      +'<div class="fl-dcell"><label>Last 24 hours</label>'
+        +(d?('<div class="fl-dbig">'+isk(d.isk)+'</div><div class="fl-dsub">'+n0(d.n)+" losses in this system</div>")
+           :'<div class="fl-dsub">Press Load 24h losses to fill this in.</div>')+"</div>"
+      +'<div class="fl-dcell"><label>Market'+(state.item&&state.item.name?(" - "+esc(state.item.name)):"")+"</label>"
+        +(!state.item?'<div class="fl-dsub">Type an item in the box above to price it here.</div>'
+          :(state.item.err?('<div class="fl-dsub">'+esc(state.item.err)+"</div>")
+          :(m?('<div class="fl-dbig">'+n0(Math.round(m.price))+' <span>ISK</span></div><div class="fl-dsub">'+n0(m.units)+" units in "+m.orders+" order(s)"
+               +(state.item.hub?(" - "+((m.price>state.item.hub)?"+":"")+pct((m.price-state.item.hub)/state.item.hub)+" vs "+esc(state.item.hubName)):"")+"</div>")
+             :'<div class="fl-dsub">No sell orders for that item in '+esc(r.name)+".</div>")))+"</div>"
+      +"</div>";
+    var kl=(d&&d.kills)||[];
+    if(kl.length){
+      h+='<div class="fl-dkills"><div class="fl-top-t">Recent losses here</div>'
+       + kl.slice(0,8).map(function(k){
+           var cls=shipClass(k.ship);
+           return '<div class="fl-feed-r"><span>'+(cls?'<i class="fl-badge">'+cls+"</i> ":"")+esc(NAMES[k.ship]||("Ship "+k.ship))+"</span>"
+             +"<em></em><b>"+isk(k.isk)+"</b><i>"+Math.max(0,Math.round((Date.now()-k.t)/60000))+"m</i></div>"; }).join("")+"</div>";
+      var need=kl.map(function(k){return k.ship;}).filter(function(t){ return t&&!NAMES[t]; });
+      need=[...new Set(need)];
+      if(need.length && !detailHtml._busy){
+        detailHtml._busy=1;
+        fetch("https://esi.evetech.net/latest/universe/names/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(need.slice(0,40))})
+          .then(function(x){return x.json();}).then(function(j){ (j||[]).forEach(function(x){ NAMES[x.id]=x.name; }); detailHtml._busy=0; detailHtml(); })
+          .catch(function(){ detailHtml._busy=0; });
+      }
+    }
+    if(el.innerHTML!==h) el.innerHTML=h;
+  }
   function drawMap(){
     var box=$("fl-mapbox"); if(!box) return;
     if(!state.map){ if(box.innerHTML!==""){ box.innerHTML=""; lastMap=""; } return; }
@@ -13126,6 +13194,21 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-feed-r em{font-style:normal;opacity:.7}'
    +'#tab-frontline .fl-feed-r b{color:#ff9f9f;font-weight:600}'
    +'#tab-frontline .fl-feed-r i{font-style:normal;opacity:.5;text-align:right}'
+   +'#tab-frontline .fl-cls{fill:#ffd1d1;font-size:12px;font-weight:700;paint-order:stroke;stroke:rgba(5,12,18,.9);stroke-width:3px;pointer-events:none}'
+   +'#tab-frontline .fl-badge{font-style:normal;font-size:9px;letter-spacing:.06em;padding:1px 4px;border-radius:3px;background:rgba(132,196,218,.16);color:#bfe6f2;margin-right:4px}'
+   +'#tab-frontline .fl-dhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}'
+   +'#tab-frontline .fl-dhead b{font-size:18px}'
+   +'#tab-frontline .fl-dhead button{margin-left:auto;background:rgba(84,194,218,.12);border:1px solid rgba(132,196,218,.3);color:#cfe3ee;border-radius:3px;cursor:pointer;font:inherit;font-size:11px;padding:2px 10px}'
+   +'#tab-frontline .fl-dsub{font-size:11px;opacity:.7}'
+   +'#tab-frontline .fl-dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px}'
+   +'#tab-frontline .fl-dcell label{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:6px}'
+   +'#tab-frontline .fl-dbig{font-size:22px;margin-bottom:5px}'
+   +'#tab-frontline .fl-dbig span{font-size:11px;opacity:.6}'
+   +'#tab-frontline .fl-drow{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:10px;font-size:12px;padding:2px 0}'
+   +'#tab-frontline .fl-dkills{margin-top:16px;max-width:560px}'
+   +'#tab-frontline .fl-st{font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.85}'
+   +'#tab-frontline .fl-contested{color:#e8c87a}#tab-frontline .fl-vulnerable{color:#ef8a8a}'
+   +'#tab-frontline tbody tr{cursor:pointer}'
    ;
   var HTML=''
    +'<div class="panel">'
@@ -13144,6 +13227,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div id="fl-cards"></div>'
    +'</div>'
    +'<div class="panel" id="fl-mappanel" hidden><div id="fl-mapbox"></div></div>'
+   +'<div class="panel" id="fl-detailpanel" hidden><div id="fl-detail"></div></div>'
    +'<div class="panel"><table><thead></thead><tbody></tbody></table>'
    +'<div class="fl-note">Ownership and victory points are live from ESI; kills and jumps are CCP hourly aggregates. <b>Lost 24h</b> and <b>ISK lost</b> come from zKillboard, one call per region, cached 30 minutes. <b>Local</b> is the cheapest sell order in that system and <b>vs hub</b> compares it with your Manufacturing hub. Advantage is not published by ESI, so it is not shown.</div></div>'
    +'<div class="panel" id="fl-toppanel" hidden><div id="fl-tops"></div></div>';
@@ -13224,9 +13308,14 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         var cx=svg?svg.viewBox.baseVal.width/2:800, cy=svg?svg.viewBox.baseVal.height/2:450;
         if(z==="in") zoomAt(cx,cy,1.35); else if(z==="out") zoomAt(cx,cy,1/1.35); else resetView();
         return; }
+      if(e.target&&e.target.id==="fl-dclose"){ state.sel=0; lastMap=""; paint(); return; }
       var g=(e.target&&e.target.closest)?e.target.closest(".fl-node"):null;
       if(g){ var id=Number(g.getAttribute("data-id"))||0;
-        state.sel=(state.sel===id?0:id); lastMap=""; paint(); } });
+        state.sel=(state.sel===id?0:id); lastMap=""; paint(); return; }
+      var tr=(e.target&&e.target.closest)?e.target.closest("#tab-frontline tbody tr"):null;
+      if(tr){ var nm=(tr.children[0]?tr.children[0].textContent:"").trim().replace(/[^A-Za-z0-9 -].*$/,"").trim();
+        var hit=null; state.rows.forEach(function(x){ if(x.name===nm) hit=x; });
+        if(hit){ state.sel=(state.sel===hit.id?0:hit.id); lastMap=""; paint(); } } });
     return true; }
   setInterval(function(){ if(!ensure()) return; guard();
     var t=$("tab-frontline");
