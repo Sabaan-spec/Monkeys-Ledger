@@ -12842,7 +12842,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       for(var i=0;i<regs.length;i++){
         var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/86400/")
           .then(function(r){return r.json();}).catch(function(){return [];});
-        (arr||[]).forEach(function(k){
+        var ze=zkErr(arr); if(ze) ZKWARN=ze;
+        zkArr(arr).forEach(function(k){
           if(!k) return;
           var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
           var v=(k.zkb&&k.zkb.totalValue)||0;
@@ -12961,6 +12962,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   }
   function syncScopeUi(){
     var mode=scopeMode();
+    var ti=$("fl-title");
+    if(ti){ var lab="Frontline - "+scopeLabel(); if(ti.textContent!==lab) ti.textContent=lab; }
     var rw=$("fl-regionwrap"), sw=$("fl-syswrap");
     if(rw){ var a=(mode!=="region"); if(rw.hidden!==a) rw.hidden=a; }
     if(sw){ var b=(mode!=="system"); if(sw.hidden!==b) sw.hidden=b; }
@@ -13052,6 +13055,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     box.innerHTML='<span class="fl-heatlab">'+esc(HMODE_LAB[mode]||mode)+'</span><span class="fl-ramp">'+sw+'</span><span class="fl-heatlab">0 - '+top+'</span>';
     box.hidden=false; box.__m=key;
   }
+  function zkArr(x){ return Array.isArray(x)?x:[]; }
+  function zkErr(x){ if(!x||Array.isArray(x)) return "";
+    var m=x.error||x.message||x.Error; return m?String(m).slice(0,90):"zKillboard sent an unexpected reply"; }
+  var ZKWARN="";
   function wzOf(r){
     if(WZ.am.f.indexOf(r.occ)>=0 || WZ.am.f.indexOf(r.owner)>=0) return "am";
     if(WZ.cg.f.indexOf(r.occ)>=0 || WZ.cg.f.indexOf(r.owner)>=0) return "cg";
@@ -13130,6 +13137,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       :state.itemLoading?"Pricing that item across the warzone..."
       :(state.err?("Could not load: "+state.err)
       :(state.ts?(visible().length+" of "+state.rows.length+" systems - updated "+new Date(state.ts).toLocaleTimeString()):""));
+    if(ZKWARN) msg=msg+(msg?" - ":"")+"zKillboard: "+ZKWARN;
     if(st&&st.textContent!==msg) st.textContent=msg;
     var cards=statsHtml(), cbox=$("fl-cards");
     if(cbox&&lastCards!==cards){ cbox.innerHTML=cards; lastCards=cards; }
@@ -13274,8 +13282,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       if(!state.live) return;
       var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/3600/")
         .then(function(r){return r.json();}).catch(function(){return [];});
-      if(Array.isArray(arr)) DIAG.ok++;
-      (arr||[]).forEach(function(k){
+      if(Array.isArray(arr)) DIAG.ok++; else { var ze=zkErr(arr); if(ze) ZKWARN=ze; }
+      zkArr(arr).forEach(function(k){
         if(!k) return;
         DIAG.raw++;
         var id=k.killmail_id; if(!id||SEEN[id]) return;
@@ -13628,6 +13636,12 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-flag{font-size:9px;opacity:.55;margin-left:2px}'
    +'#tab-frontline .fl-bar2{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:10px 0}'
    +'#tab-frontline .fl-bar2 .field{display:flex;flex-direction:column;gap:4px;min-width:150px}'
+   +'#tab-frontline .fl-bar2 .field[hidden]{display:none}'
+   +'#tab-frontline .fl-bar2{margin:10px 0 0}'
+   +'#tab-frontline .fl-bar-sub{padding-top:10px;border-top:1px solid rgba(132,196,218,.12)}'
+   +'#tab-frontline .fl-sep{width:1px;align-self:stretch;background:rgba(132,196,218,.16);margin:2px 2px 4px}'
+   +'#tab-frontline .fl-grplab{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.45;padding-bottom:7px;align-self:flex-end}'
+   +'#tab-frontline .fl-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 2px}'
    +'#tab-frontline .fl-bar2 .field label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
    +'#fl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:10px 0}'
    +'#tab-frontline .fl-card{border:1px solid rgba(132,196,218,.18);border-radius:4px;padding:10px 12px;background:rgba(255,255,255,.02)}'
@@ -13736,7 +13750,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    ;
   var HTML=''
    +'<div class="panel">'
-   +'<div class="sec-title">Frontline - factional warfare</div>'
+   +'<div class="sec-title" id="fl-title">Frontline</div>'
    +'<div class="fl-bar2">'
    +'  <div class="field"><label>Scope</label><select id="fl-scope">'
    +'<option value="am">Warzone: Amarr - Minmatar</option><option value="cg">Warzone: Caldari - Gallente</option><option value="all">Warzone: both</option>'
@@ -13744,19 +13758,25 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'  <div class="field" id="fl-regionwrap" hidden><label>Region</label><select id="fl-region"></select></div>'
    +'  <div class="field" id="fl-syswrap" hidden style="min-width:220px"><label>System and range</label>'
    +'    <div style="display:flex;gap:6px"><input id="fl-sysin" type="text" placeholder="e.g. Amamake" style="flex:1;min-width:0"><input id="fl-range" type="number" min="0" max="15" value="4" style="width:58px"></div></div>'
+   +'  <span class="fl-sep"></span>'
+   +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option><option value="movers">Moving (24h)</option><option value="market">Selling my item</option></select></div>'
+   +'  <div class="field"><label>Find</label><input id="fl-find" type="text" placeholder="system or region"></div>'
+   +'</div>'
+   +'<div class="fl-bar2 fl-bar-sub">'
+   +'  <span class="fl-grplab">Overlays</span>'
    +'  <div class="field"><label>Colour by</label><select id="fl-colour">'
    +'<option value="">Automatic</option><option value="militia">Militia</option><option value="kills">Ship kills (1h)</option>'
    +'<option value="lost">Losses (24h)</option><option value="isk">ISK destroyed (24h)</option><option value="traffic">Traffic (1h)</option></select></div>'
-   +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option><option value="movers">Moving (24h)</option><option value="market">Selling my item</option></select></div>'
-   +'  <div class="field"><label>Find</label><input id="fl-find" type="text" placeholder="system or region"></div>'
    +'  <div class="field"><label>Jumps from</label><input id="fl-stage" type="text" placeholder="e.g. Amarr"></div>'
-   +'  <div class="field" style="min-width:230px"><label>Price an item across the warzone</label><input id="fl-item" type="text" placeholder="e.g. Hail S"></div>'
-   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-dmd" class="btn">Load 24h losses</button></div>'
-   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-maptog" class="btn">Show map</button></div>'
-   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-listtog" class="btn">Hide list</button></div>'
-   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-live" class="btn">Go live</button></div>'
-   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-haulbtn" class="btn">What to haul</button></div>'
-   +'  <div class="field" style="min-width:0"><label>&nbsp;</label><button id="fl-refresh" class="btn">Refresh</button></div>'
+   +'  <div class="field" style="min-width:200px"><label>Price an item</label><input id="fl-item" type="text" placeholder="e.g. Hail S"></div>'
+   +'</div>'
+   +'<div class="fl-btns">'
+   +'  <button id="fl-dmd" class="btn">Load 24h losses</button>'
+   +'  <button id="fl-maptog" class="btn">Show map</button>'
+   +'  <button id="fl-listtog" class="btn">Hide list</button>'
+   +'  <button id="fl-live" class="btn">Go live</button>'
+   +'  <button id="fl-haulbtn" class="btn">What to haul</button>'
+   +'  <button id="fl-refresh" class="btn">Refresh</button>'
    +'  <span id="fl-state" class="fl-note"></span>'
    +'</div>'
    +'<div id="fl-cards"></div>'
