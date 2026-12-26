@@ -12702,7 +12702,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var g=function(id){ var e=document.getElementById(id); return e?e.value:""; };
     var p=prefs();
     p.wz=g("fl-scope"); p.show=g("fl-show"); p.item=g("fl-item"); p.stage=g("fl-stage");
-    p.region=g("fl-region"); p.sysin=g("fl-sysin"); p.range=g("fl-range");
+    p.region=g("fl-region"); p.sysin=g("fl-sysin"); p.range=g("fl-range"); p.colour=g("fl-colour");
     p.map=!!state.map; p.hideList=!!state.hideList; p.sort=state.sort; p.dir=state.dir;
     try{ localStorage.setItem(PKEY,JSON.stringify(p)); }catch(e){}
   }
@@ -12823,6 +12823,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           front:front, touching:touching, sk:k.ship_kills||0, pk:k.pod_kills||0, jumps:jByS[id]||0};
       });
       rebuild();
+      try{ actRecord(state.rows); }catch(e){}
       state.stats=stats; state.ts=Date.now(); state.err="";
       save(KEY,{ts:state.ts,rows:state.fwRows,stats:stats,kmap:kByS,jmap:jByS});
       try{ snapshot(state.fwRows); HC=null; }catch(e){}
@@ -12834,7 +12835,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(!force && c && c.wz===wk && (Date.now()-c.ts)<DTTL){ state.dmd=c; paint(); return; }
     state.dmdLoading=true; paint();
     var bySys={}, ships={}, items={}, total=0, n=0;
-    var inWz={}; state.rows.forEach(function(r){ if(wk==="all"||wzOf(r)===wk) inWz[r.id]=1; });
+    var inWz={}; state.rows.forEach(function(r){ if(wk==="region"||wk==="system"||wk==="all"||wzOf(r)===wk) inWz[r.id]=1; });
     function fitted(f){ f=Number(f); return (f>=11&&f<=34)||(f>=92&&f<=99)||(f>=125&&f<=132); }
     try{
       var regs=regionsFor();
@@ -12970,6 +12971,84 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       var p=prefs(); if(p.region) rs.value=p.region;
     }
   }
+
+  /* ---------- heat shading and activity history ---------- */
+  var AKEY="eveFwActV1";
+  function actStore(){ try{ return JSON.parse(localStorage.getItem(AKEY)||"{}")||{}; }catch(e){ return {}; } }
+  function actRecord(rows){
+    var a=actStore(), now=Date.now(), touched=0;
+    rows.forEach(function(r){
+      if(touched>400) return;
+      var e=a[r.id]||(a[r.id]={n:0,s:0,t:0});
+      if(now-e.t<2700000) return;          /* at most once every 45 min */
+      e.n=Math.min(48,e.n+1); e.s=((e.s*(e.n-1))+(r.sk||0))/e.n; e.t=now; touched++;
+    });
+    var keys=Object.keys(a);
+    if(keys.length>600){ keys.sort(function(x,y){ return a[x].t-a[y].t; }).slice(0,keys.length-600).forEach(function(k){ delete a[k]; }); }
+    try{ localStorage.setItem(AKEY,JSON.stringify(a)); }catch(e){}
+    ACT=a;
+  }
+  var ACT=null;
+  function actAvg(id){ if(!ACT) ACT=actStore(); var e=ACT[id]; return (e&&e.n>=2)?e.s:null; }
+  function actDelta(r){
+    var av=actAvg(r.id); if(av===null) return null;
+    return {avg:av, d:(r.sk||0)-av};
+  }
+  function colourMode(){
+    var e=$("fl-colour"); var v=e&&e.value;
+    if(v) return v;
+    return state.hasFw?"militia":"kills";
+  }
+  function metricOf(r,mode){
+    if(mode==="lost"){ var d=dmdOf(r); return d?d.n:0; }
+    if(mode==="isk"){ var d2=dmdOf(r); return d2?d2.isk:0; }
+    if(mode==="traffic") return r.jumps||0;
+    return r.sk||0;
+  }
+  function heatCol(f){
+    f=Math.max(0,Math.min(1,f||0));
+    var stops=[[0,[46,74,96]],[0.3,[64,150,176]],[0.6,[240,196,96]],[1,[255,72,72]]];
+    for(var i=1;i<stops.length;i++){
+      if(f<=stops[i][0]){
+        var a=stops[i-1], b=stops[i], t=(f-a[0])/((b[0]-a[0])||1);
+        var c=[0,1,2].map(function(k){ return Math.round(a[1][k]+(b[1][k]-a[1][k])*t); });
+        return "rgb("+c[0]+","+c[1]+","+c[2]+")";
+      }
+    }
+    return "rgb(255,72,72)";
+  }
+  function heatScale(rows,mode){
+    var mx=0; rows.forEach(function(r){ var v=metricOf(r,mode); if(v>mx) mx=v; });
+    return function(r){ var v=metricOf(r,mode); return mx>0?Math.sqrt(v/mx):0; };
+  }
+
+  /* status for systems with no FW record, from their own rolling baseline */
+  var ASTAT={
+    spiking:{lab:"spiking",col:"#ff6b6b"}, busy:{lab:"busy",col:"#ffb45c"},
+    steady:{lab:"steady",col:"#9fb4c0"}, cooling:{lab:"cooling",col:"#8fe0a8"},
+    quiet:{lab:"quiet",col:"#6f8491"}, learning:{lab:"learning",col:"#5d7280"} };
+  function actStatus(r){
+    var av=actAvg(r.id), k=r.sk||0;
+    if(av===null) return {k:"learning",d:null,avg:null};
+    var d=k-av;
+    if(k===0&&av<0.5) return {k:"quiet",d:d,avg:av};
+    if(d>=Math.max(1.5,av*0.75)) return {k:"spiking",d:d,avg:av};
+    if(d>=0.5) return {k:"busy",d:d,avg:av};
+    if(d<=-Math.max(1,av*0.5)) return {k:"cooling",d:d,avg:av};
+    return {k:"steady",d:d,avg:av};
+  }
+  var HMODE_LAB={militia:"Militia",kills:"Ship kills (1h)",lost:"Losses (24h)",isk:"ISK destroyed (24h)",traffic:"Traffic (1h)"};
+  function heatLegend(mode,rows){
+    var box=$("fl-heatleg"); if(!box) return;
+    if(mode==="militia"){ if(box.__m!=="militia"){ box.innerHTML=""; box.hidden=true; box.__m="militia"; } return; }
+    var mx=0; rows.forEach(function(r){ var v=metricOf(r,mode); if(v>mx) mx=v; });
+    var key=mode+"|"+mx;
+    if(box.__m===key) return;
+    var sw=""; for(var i=0;i<=6;i++) sw+='<i style="background:'+heatCol(i/6)+'"></i>';
+    var top=(mode==="isk")?isk(mx):n0(Math.round(mx));
+    box.innerHTML='<span class="fl-heatlab">'+esc(HMODE_LAB[mode]||mode)+'</span><span class="fl-ramp">'+sw+'</span><span class="fl-heatlab">0 - '+top+'</span>';
+    box.hidden=false; box.__m=key;
+  }
   function wzOf(r){
     if(WZ.am.f.indexOf(r.occ)>=0 || WZ.am.f.indexOf(r.owner)>=0) return "am";
     if(WZ.cg.f.indexOf(r.occ)>=0 || WZ.cg.f.indexOf(r.owner)>=0) return "cg";
@@ -12999,6 +13078,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     front:function(a,b){ return (a.front?1:0)-(b.front?1:0); },
     sk:function(a,b){ return a.sk-b.sk; },
     jumps:function(a,b){ return a.jumps-b.jumps; },
+    act:function(a,b){ var o={learning:0,quiet:1,cooling:2,steady:3,busy:4,spiking:5};
+      return (o[actStatus(a).k]||0)-(o[actStatus(b).k]||0); },
+    actd:function(a,b){ var x=actStatus(a).d, y=actStatus(b).d;
+      return ((x===null)?-99:x)-((y===null)?-99:y); },
     trend:function(a,b){ var x=trendOf(a), y=trendOf(b); return ((x&&x.d)||0)-((y&&y.d)||0); },
     hops:function(a,b){ var x=hopsOf(a), y=hopsOf(b); return (x===null?999:x)-(y===null?999:y); },
     lost:function(a,b){ return ((dmdOf(a)||{}).n||0)-((dmdOf(b)||{}).n||0); },
@@ -13026,7 +13109,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     if(state.dmd){
       h+='<div class="fl-card"><div class="fl-card-t" style="color:#ef8a8a">Destroyed 24h</div>'
        + '<div class="fl-card-v">'+isk(state.dmd.total)+' <span>ISK</span></div>'
-       + '<div class="fl-card-s">'+n0(state.dmd.n)+" losses in warzone systems</div></div>";
+       + '<div class="fl-card-s">'+n0(state.dmd.n)+" losses in scope</div></div>";
     }
     return h; }
   function topHtml(){
@@ -13061,12 +13144,13 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       +'<th data-s="sk" class="r" style="width:6%">Kills</th>'
       +(hasD?'<th data-s="lost" class="r" style="width:7%">Lost 24h</th><th data-s="isklost" class="r" style="width:8%">ISK lost</th>':"")
       +(hasI?'<th data-s="local" class="r" style="width:9%">Local</th><th data-s="margin" class="r" style="width:7%">vs hub</th>':"")
-      +(hasFw?'<th data-s="trend" class="r" style="width:7%">24h \u0394</th>':"")
+      +(hasFw?'<th data-s="trend" class="r" style="width:7%">24h \u0394</th>'
+        :'<th data-s="act" style="width:9%">Activity</th><th data-s="actd" class="r" style="width:7%">vs avg</th>')
       +'<th data-s="jumps" class="r" style="width:6%">Traffic</th>'
       +(HOPS.from?'<th data-s="hops" class="r" style="width:6%">Jumps</th>':"")+'</tr>';
     var th=document.querySelector("#tab-frontline thead");
     if(th&&th.innerHTML!==head) th.innerHTML=head;
-    var ncol=4+(hasFw?6:0)+(hasD?2:0)+(hasI?2:0)+1+(HOPS.from?1:0);
+    var ncol=4+(hasFw?6:2)+(hasD?2:0)+(hasI?2:0)+1+(HOPS.from?1:0);
     var body=document.querySelector("#tab-frontline tbody"); if(!body) return;
     var rows=visible().slice(), cmp=SORTS[state.sort]||SORTS.contest;
     rows.sort(function(a,b){ return cmp(a,b)*state.dir; });
@@ -13093,7 +13177,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           +(hasD?('<td class="r">'+(d&&d.n?n0(d.n):"")+'</td><td class="r">'+(d&&d.isk?isk(d.isk):"")+"</td>"):"")
           +(hasI?('<td class="r" title="'+(m?n0(m.units)+" units in "+m.orders+" order(s)":"")+'">'+(m?n0(Math.round(m.price)):"\u2014")+"</td>"
                  +'<td class="r" style="color:'+(mg===null?"inherit":(mg>0?"#8fe0a8":"#ef8a8a"))+'">'+(mg===null?"\u2014":((mg>0?"+":"")+pct(mg)))+"</td>"):"")
-          +(!hasFw?"":(function(){ var tr=trendOf(r); if(!tr) return '<td class="r" style="opacity:.35">-</td>';
+          +(!hasFw?(function(){ var a=actStatus(r), s=ASTAT[a.k];
+            return '<td><span class="fl-act" style="color:'+s.col+';background:'+s.col+'1f;border-color:'+s.col+'55" title="'
+              +(a.avg===null?"still building a baseline for this system":("baseline "+a.avg.toFixed(1)+" kills per hour"))+'">'+s.lab+'</span></td>'
+              +'<td class="r"'+(a.d===null?' style="opacity:.35">-':'>'+(a.d>0?"+":"")+a.d.toFixed(1))+'</td>'; })()
+          :(function(){ var tr=trendOf(r); if(!tr) return '<td class="r" style="opacity:.35">-</td>';
             var cc=tr.d>0.2?"#ff9f6b":(tr.d<-0.2?"#8fe0a8":"#8fa3ad");
             return '<td class="r" title="over the last '+tr.hours+'h"><span style="color:'+cc+'">'+(tr.d>0?"+":"")+tr.d.toFixed(1)+(tr.flip?" *":"")+'</span></td>'; })())
           +'<td class="r">'+n0(r.jumps)+"</td>"
@@ -13173,8 +13261,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   var LASTPOLL=0, FIRSTPOLL=true, DIAG={regions:0,ok:0,raw:0,inwz:0,fresh:0};
   async function pollLive(){
     if(!state.live) return;
-    var regs=regionsFor(), inWz={};
-    state.rows.forEach(function(r){ var w=wzKey(); if(w==="all"||wzOf(r)===w) inWz[r.id]=r; });
+    var regs=regionsFor(), inWz={}, w=scopeMode();
+    state.rows.forEach(function(r){
+      if(w==="region"||w==="system"||w==="all"||wzOf(r)===w) inWz[r.id]=r; });
     var fresh=0;
     DIAG={regions:regs.length,ok:0,raw:0,inwz:0,fresh:0};
     for(var i=0;i<regs.length;i++){
@@ -13240,7 +13329,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       return f?'<i class="kt kt-pi">PIRATE KILL</i>':'<i class="kt kt-nn">KILL</i>';
     }
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((now-LASTPOLL)/1000))+'s ago'):'')+'</div>'
-      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.<br>Last check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in warzone systems, '+DIAG.fresh+' new.</div>';
+      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.<br>Last check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in scope, '+DIAG.fresh+' new.</div>';
     if(!FEED.length){ h+='<div class="fl-feed-r"><span>No losses yet - press Load 24h losses to fill this in.</span></div>'; }
     else h+=FEED.slice(0,14).map(function(f){
       var cat=f.cat||shipCat(f.agg||f.ship);
@@ -13478,17 +13567,24 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
         if(occ[nb] && occ[p.r.id] && occ[nb]!==occ[p.r.id]) fronts+='<line '+line+' vector-effect="non-scaling-stroke"/>';
         else edges+='<line '+line+' vector-effect="non-scaling-stroke"/>';
       }); });
+    var HMODE=colourMode();
+    var HSC=(HMODE==="militia")?null:heatScale(pts.map(function(p){ return p.r; }),HMODE);
+    heatLegend(HMODE,pts.map(function(p){ return p.r; }));
     var nodes=pts.map(function(p){
       var r=p.r, d=dmdOf(r), m=mktOf(r), c=pos[r.id];
       var rad=7+(d?Math.sqrt(d.n/maxLost)*16:0);
       if(pos[r.id]) pos[r.id].r=rad;
       var col=FCOL[r.occ]||"#9fb4c0";
+      var hf=HSC?HSC(r):null;
+      var fcol=(hf===null)?col:heatCol(hf);
+      var fop=(hf===null)?(0.18+0.8*Math.min(1,r.contest)):(0.30+0.65*hf);
+      var hop=(hf===null)?(0.03+0.22*Math.min(1,r.contest)):(0.04+0.26*hf);
       var tip=r.name+" - "+(MIL[r.occ]||"")+" - "+pct(r.contest)+" contested"
         +(d?(" - "+n0(d.n)+" lost, "+isk(d.isk)+" ISK"):"")
         +(m?(" - local "+n0(Math.round(m.price))+" ISK"):"");
       var g='<g class="fl-node'+(state.sel===r.id?" fl-on":"")+'" data-id="'+r.id+'">';
-      g+='<circle class="fl-halo" cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+5).toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.03+0.22*Math.min(1,r.contest)).toFixed(3)+'"/>';
-      g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+rad.toFixed(1)+'" fill="'+col+'" fill-opacity="'+(0.18+0.8*Math.min(1,r.contest)).toFixed(2)+'" stroke="'+(r.front?"#ff9f9f":"rgba(255,255,255,.3)")+'" stroke-width="'+(r.front?1.8:0.9)+'" vector-effect="non-scaling-stroke"/>';
+      g+='<circle class="fl-halo" cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+5).toFixed(1)+'" fill="'+fcol+'" fill-opacity="'+hop.toFixed(3)+'"/>';
+      g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+rad.toFixed(1)+'" fill="'+fcol+'" fill-opacity="'+fop.toFixed(2)+'" stroke="'+(r.front?"#ff9f9f":(hf===null?"rgba(255,255,255,.3)":col))+'" stroke-width="'+(r.front?1.8:(hf===null?0.9:1.5))+'" vector-effect="non-scaling-stroke"/>';
       if(r.contest>0.005) g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+4).toFixed(1)+'" fill="none" stroke="#ffd98a" stroke-width="2.6" pathLength="100" stroke-dasharray="'+(r.contest*100).toFixed(1)+' 100" transform="rotate(-90 '+c.x.toFixed(1)+" "+c.y.toFixed(1)+')" vector-effect="non-scaling-stroke"/>';
       if(r.st==="vulnerable") g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+9).toFixed(1)+'" fill="none" stroke="#ff4d6d" stroke-width="2.4" vector-effect="non-scaling-stroke"/>';
       if(m) g+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(rad+(r.st==="vulnerable"?13:8)).toFixed(1)+'" fill="none" stroke="#8fe0a8" stroke-opacity=".75" stroke-width="1.5" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>';
@@ -13507,8 +13603,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'<div class="fl-zoom"><button type="button" data-z="out">-</button><span id="fl-zoomlbl">1.0x</span><button type="button" data-z="in">+</button><button type="button" data-z="reset">reset</button></div>'
       +'<div class="fl-legend"><span><i class="k-am"></i>Amarr</span><span><i class="k-mn"></i>Minmatar</span><span><i class="k-ca"></i>Caldari</span><span><i class="k-ga"></i>Gallente</span><span><i class="k-vuln"></i>vulnerable</span>'
       +'<span><i class="k-front"></i>front line</span><span><i class="k-vp"></i>contest</span><span><i class="k-mk"></i>sells your item</span></div>'
+      +'<div id="fl-heatleg" class="fl-heatleg" hidden></div>'
       +'<div id="fl-tip" class="fl-tip" hidden></div></div>'
-      +'<div class="fl-note">Node size is 24h losses, fill strength is how contested, the amber arc is victory-point progress, a red outline and dashed red links mark the front line, a green dashed ring means your chosen item is on sale there. Scroll to zoom, drag to pan, click a node to pin it in the table.</div>';
+      +'<div class="fl-note">Node size is 24h losses, node fill follows the Colour by metric while militia colour stays on the outline, the amber arc is victory-point progress, a red outline and dashed red links mark the front line, a green dashed ring means your chosen item is on sale there. Scroll to zoom, drag to pan, click a node to pin it in the table.</div>';
     if(lastMap!==svg){ box.innerHTML=svg; lastMap=svg; }
     applyView(); drawPulses(); drawFeed();
   }
@@ -13565,6 +13662,11 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-zoom{position:absolute;top:10px;right:12px;display:flex;gap:6px;align-items:center;background:rgba(8,16,22,.75);border:1px solid rgba(132,196,218,.22);border-radius:4px;padding:4px 7px}'
    +'#tab-frontline .fl-zoom button{background:rgba(84,194,218,.12);border:1px solid rgba(132,196,218,.3);color:#cfe3ee;border-radius:3px;cursor:pointer;font:inherit;font-size:12px;padding:1px 8px}'
    +'#tab-frontline .fl-zoom span{font-size:11px;opacity:.75;min-width:30px;text-align:center}'
+   +'#tab-frontline .fl-heatleg{display:flex;align-items:center;gap:8px;padding:4px 2px 0;font-size:11px;color:#8fa3ad}'
+   +'#tab-frontline .fl-heatleg .fl-ramp{display:flex;border-radius:3px;overflow:hidden;border:1px solid rgba(255,255,255,.14)}'
+   +'#tab-frontline .fl-heatleg .fl-ramp i{width:22px;height:9px;display:block}'
+   +'#tab-frontline .fl-heatlab{white-space:nowrap}'
+   +'#tab-frontline .fl-act{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid}'
    +'#tab-frontline .fl-legend{position:absolute;top:10px;left:12px;display:flex;flex-direction:column;gap:3px;background:rgba(8,16,22,.75);border:1px solid rgba(132,196,218,.22);border-radius:4px;padding:7px 10px;font-size:11px;opacity:.9}'
    +'#tab-frontline .fl-legend span{display:flex;gap:7px;align-items:center}'
    +'#tab-frontline .fl-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}'
@@ -13638,6 +13740,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'  <div class="field" id="fl-regionwrap" hidden><label>Region</label><select id="fl-region"></select></div>'
    +'  <div class="field" id="fl-syswrap" hidden style="min-width:220px"><label>System and range</label>'
    +'    <div style="display:flex;gap:6px"><input id="fl-sysin" type="text" placeholder="e.g. Amamake" style="flex:1;min-width:0"><input id="fl-range" type="number" min="0" max="15" value="4" style="width:58px"></div></div>'
+   +'  <div class="field"><label>Colour by</label><select id="fl-colour">'
+   +'<option value="">Automatic</option><option value="militia">Militia</option><option value="kills">Ship kills (1h)</option>'
+   +'<option value="lost">Losses (24h)</option><option value="isk">ISK destroyed (24h)</option><option value="traffic">Traffic (1h)</option></select></div>'
    +'  <div class="field"><label>Show</label><select id="fl-show"><option value="all">All systems</option><option value="front">Frontline only</option><option value="contested">Contested only</option><option value="vuln">Vulnerable only</option><option value="movers">Moving (24h)</option><option value="market">Selling my item</option></select></div>'
    +'  <div class="field"><label>Find</label><input id="fl-find" type="text" placeholder="system or region"></div>'
    +'  <div class="field"><label>Jumps from</label><input id="fl-stage" type="text" placeholder="e.g. Amarr"></div>'
@@ -13760,6 +13865,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       if(p.range) $("fl-range").value=p.range;
       syncScopeUi(); rebuild();
       if(p.show) $("fl-show").value=p.show;
+      if(p.colour) $("fl-colour").value=p.colour;
       if(p.stage) $("fl-stage").value=p.stage;
       if(p.item) $("fl-item").value=p.item;
       if(p.sort){ state.sort=p.sort; state.dir=(p.dir===1?1:-1); }
@@ -13793,6 +13899,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     sec.addEventListener("pointerup",endDrag); sec.addEventListener("pointercancel",endDrag);
     sec.addEventListener("pointerleave",endDrag);
     $("fl-show").addEventListener("change",function(){ lastCards=""; lastMap=""; savePrefs(); paint(); });
+    $("fl-colour").addEventListener("change",function(){ lastCards=""; lastMap=""; savePrefs(); paint(); });
     function scopeChanged(){
       FEED=[]; SEEN={}; PULSE=[]; FIRSTPOLL=true; LASTPOLL=0;
       HAUL={rows:null,loading:false,ts:0,err:""}; lastHaul="";
@@ -13872,7 +13979,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       (state.dmd.items||[]).slice(0,10).forEach(function(x){ want.push({id:x.id,lost:x.q,kind:"module"}); });
       (state.dmd.ships||[]).slice(0,6).forEach(function(x){ if(x.id!==670) want.push({id:x.id,lost:x.q,kind:"hull"}); });
       var regs=regionsFor(), sysSet={};
-      state.rows.forEach(function(r){ var w=wzKey(); if(w==="all"||wzOf(r)===w) sysSet[r.id]=1; });
+      state.rows.forEach(function(r){ var w=scopeMode(); if(w==="region"||w==="system"||w==="all"||wzOf(r)===w) sysSet[r.id]=1; });
       var HUBSYS={jita:30000142,amarr:30002187,dodixie:30002659,rens:30002510,hek:30002053};
       var hubKey=(document.getElementById("hub")||{}).value||"jita";
       var hubSys=HUBSYS[hubKey]||30000142, hubReg=hubRegion2();
