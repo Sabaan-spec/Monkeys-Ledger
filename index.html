@@ -13050,6 +13050,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       var newest=list[list.length-1];
       var na=(now-newest.t)/LIFE;
       var base=(c.r||8);
+      /* hard flash for the first few seconds so a new kill is impossible to miss */
+      if(na<0.06){ var fl=1-(na/0.06);
+        h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+4).toFixed(1)+'" fill="#fff" fill-opacity="'+(0.75*fl).toFixed(2)+'"/>';
+        h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+10+fl*16).toFixed(1)+'" fill="none" stroke="#fff" stroke-opacity="'+(0.9*fl).toFixed(2)+'" stroke-width="3" vector-effect="non-scaling-stroke"/>'; }
       /* shock ring from the freshest kill */
       h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+6+na*44).toFixed(1)+'" fill="none" stroke="#ff8a8a" stroke-opacity="'+(0.8*(1-na)).toFixed(2)+'" stroke-width="2" vector-effect="non-scaling-stroke"/>';
       h+='<circle cx="'+c.x.toFixed(1)+'" cy="'+c.y.toFixed(1)+'" r="'+(base+3+na*22).toFixed(1)+'" fill="none" stroke="#ffd1d1" stroke-opacity="'+(0.45*(1-na)).toFixed(2)+'" stroke-width="1.2" vector-effect="non-scaling-stroke"/>';
@@ -13063,22 +13067,31 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       });
     });
     if(g.innerHTML!==h) g.innerHTML=h;
+    var cnt=document.getElementById("fl-evt");
+    if(cnt){ var live=PULSE.length;
+      var txt=live?(live+" kill"+(live>1?"s":"")+" just now"):"";
+      if(cnt.textContent!==txt) cnt.textContent=txt;
+      var w=!live; if(cnt.hidden!==w) cnt.hidden=w; }
   }
-  var LASTPOLL=0, FIRSTPOLL=true;
+  var LASTPOLL=0, FIRSTPOLL=true, DIAG={regions:0,ok:0,raw:0,inwz:0,fresh:0};
   async function pollLive(){
     if(!state.live) return;
     var regs=regionsFor(), inWz={};
     state.rows.forEach(function(r){ var w=wzKey(); if(w==="all"||wzOf(r)===w) inWz[r.id]=r; });
     var fresh=0;
+    DIAG={regions:regs.length,ok:0,raw:0,inwz:0,fresh:0};
     for(var i=0;i<regs.length;i++){
       if(!state.live) return;
       var arr=await fetch("https://zkillboard.com/api/kills/regionID/"+regs[i]+"/pastSeconds/3600/")
         .then(function(r){return r.json();}).catch(function(){return [];});
+      if(Array.isArray(arr)) DIAG.ok++;
       (arr||[]).forEach(function(k){
         if(!k) return;
+        DIAG.raw++;
         var id=k.killmail_id; if(!id||SEEN[id]) return;
         SEEN[id]=1;
         var sid=k.solar_system_id; if(!sid||!inWz[sid]) return;
+        DIAG.inwz++;
         fresh++;
         var fin=null;
         ((k.attackers)||[]).forEach(function(a){ if(a&&a.final_blow) fin=a; });
@@ -13097,6 +13110,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
           b.kills=b.kills||[]; b.kills.unshift({ship:(k.victim&&k.victim.ship_type_id)||0,isk:(k.zkb&&k.zkb.totalValue)||0,t:Date.now()}); b.kills=b.kills.slice(0,8); }
       });
     }
+    DIAG.fresh=fresh;
     LASTPOLL=Date.now();
     FEED.sort(function(a,b){ return b.t-a.t; });
     FEED=FEED.slice(0,40);
@@ -13129,7 +13143,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       return f?'<i class="kt kt-pi">PIRATE KILL</i>':'<i class="kt kt-nn">KILL</i>';
     }
     var h='<div class="fl-top-t">Live losses'+(LASTPOLL?(' - checked '+Math.max(0,Math.round((now-LASTPOLL)/1000))+'s ago'):'')+'</div>'
-      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.</div>';
+      +'<div class="fl-feed-sub">zKillboard publishes a few minutes behind. Click a row to open it there.<br>Last check: '+DIAG.ok+'/'+DIAG.regions+' regions answered, '+DIAG.raw+' kills in the hour, '+DIAG.inwz+' in warzone systems, '+DIAG.fresh+' new.</div>';
     if(!FEED.length){ h+='<div class="fl-feed-r"><span>No losses yet - press Load 24h losses to fill this in.</span></div>'; }
     else h+=FEED.slice(0,14).map(function(f){
       var cat=f.cat||shipCat(f.agg||f.ship);
@@ -13384,7 +13398,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       +nodes
       +'<g id="fl-pulses"></g>'
       +"</g></svg>"
-      +'<div class="fl-zoom"><button type="button" data-z="out">-</button><span id="fl-zoomlbl">1.0x</span><button type="button" data-z="in">+</button><button type="button" data-z="reset">reset</button></div>'
+      +'<div id="fl-evt" class="fl-evt" hidden></div>'
+   +'<div class="fl-zoom"><button type="button" data-z="out">-</button><span id="fl-zoomlbl">1.0x</span><button type="button" data-z="in">+</button><button type="button" data-z="reset">reset</button></div>'
       +'<div class="fl-legend"><span><i class="k-am"></i>Amarr</span><span><i class="k-mn"></i>Minmatar</span><span><i class="k-ca"></i>Caldari</span><span><i class="k-ga"></i>Gallente</span><span><i class="k-vuln"></i>vulnerable</span>'
       +'<span><i class="k-front"></i>front line</span><span><i class="k-vp"></i>contest</span><span><i class="k-mk"></i>sells your item</span></div>'
       +'<div id="fl-tip" class="fl-tip" hidden></div></div>'
@@ -13459,7 +13474,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-frontline .fl-feed-r em{font-style:normal;opacity:.7}'
    +'#tab-frontline .fl-feed-r b{color:#ff9f9f;font-weight:600}'
    +'#tab-frontline .fl-feed-r i{font-style:normal;opacity:.5;text-align:right}'
-   +'#tab-frontline .fl-feed-sub{font-size:10px;opacity:.4;margin-bottom:6px}'
+   +'#tab-frontline .fl-feed-sub{font-size:10px;opacity:.45;margin-bottom:6px;line-height:1.5}'
+   +'#tab-frontline .fl-evt{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:rgba(255,77,109,.9);color:#fff;font-size:11px;font-weight:700;letter-spacing:.05em;padding:4px 12px;border-radius:999px;pointer-events:none;animation:flPulse 1.1s ease-in-out infinite}'
+   +'@keyframes flPulse{0%,100%{opacity:1}50%{opacity:.55}}'
    +'#tab-frontline .fl-feed-k{position:relative;padding:5px 30px 6px 8px;border-left:2px solid rgba(255,255,255,.12);margin-bottom:4px;cursor:pointer;border-radius:0 3px 3px 0}'
    +'#tab-frontline .fl-feed-k:hover{background:rgba(84,194,218,.1)}'
    +'#tab-frontline .fl-feed-k.old{opacity:.6}'
