@@ -13236,7 +13236,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var d=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">'+markup+"</svg>","image/svg+xml");
     var f=document.createDocumentFragment(), root=d.documentElement;
     if(!root||root.nodeName==="parsererror") return f;
-    while(root.firstChild) f.appendChild(document.importNode(root.firstChild,true));
+    while(root.firstChild){ var n=root.firstChild; root.removeChild(n); f.appendChild(document.importNode(n,true)); }
     return f;
   }
   var PLIFE=75;
