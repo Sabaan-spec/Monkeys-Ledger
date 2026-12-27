@@ -14252,8 +14252,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 </script>
 <style>/* Live losses rail v2 - a single fixed strip in the margin the width cap frees */
 #kf-rail{display:none}
-@media (min-width:2180px){
-  #kf-rail{display:block;position:fixed;right:18px;top:132px;bottom:18px;width:264px;z-index:40;
+@media (min-width:2260px){
+  #kf-rail{display:block;position:fixed;right:18px;top:152px;bottom:18px;width:264px;z-index:40;
     display:flex;flex-direction:column}
 }
 #kf-rail .panel{padding:0;overflow:hidden;display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
@@ -14277,7 +14277,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 <script>/* Live losses rail v2 */
 (function(){
   var MAX=9, LIST=[], WS=null, TRY=0, OPEN=false, PAINT=null, FAILS=0;
-  function wide(){ return window.innerWidth>=2180; }
+  function wide(){ return window.innerWidth>=2260; }
   function onCalc(){ var t=document.getElementById("tab-calc"); return !!t && !t.hidden && t.offsetParent!==null; }
   function iskf(v){ v=Number(v)||0;
     if(v>=1e9) return (v/1e9).toFixed(2)+"B"; if(v>=1e6) return (v/1e6).toFixed(1)+"M";
