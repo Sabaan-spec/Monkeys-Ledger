@@ -85,7 +85,7 @@ table.materials td.miss{color:var(--bad)}
 .empty p{margin:6px 0}
 .site-footer{padding:24px 20px 40px;color:var(--muted);font-size:.8rem;border-top:1px solid var(--border);margin-top:30px}
 .site-footer a{color:var(--accent);text-decoration:none}
-.site-footer a:hover{text-decoration:underline} .made-by{border:1px solid var(--border);border-radius:6px;padding:14px 16px;margin:0 0 16px;background:rgba(255,255,255,.02);max-width:720px} .mb-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px} .mb-k{font-size:10px;letter-spacing:.09em;text-transform:uppercase;opacity:.6} .mb-n{font-size:1.05rem;color:var(--text,#dfeaf2);letter-spacing:.02em} .mb-btn{font-size:11px;padding:2px 9px;border-radius:3px;cursor:pointer;font:inherit;font-size:11px;background:rgba(132,196,218,.12);border:1px solid rgba(132,196,218,.3);color:#cfe3ee} .mb-btn:hover{background:rgba(132,196,218,.22)} .made-by p{margin:5px 0;line-height:1.5} .made-by strong{color:#cfe3ee;font-weight:600}
+.site-footer a:hover{text-decoration:underline} .made-by{margin:0 0 14px} .made-by p{margin:4px 0;line-height:1.6} .made-by strong{color:#cfe3ee;font-weight:600} .mb-k{letter-spacing:.09em;text-transform:uppercase;opacity:.55;margin-right:3px} .mb-n{color:var(--accent);font-weight:600;letter-spacing:.02em} .mb-btn{font:inherit;font-size:inherit;background:none;border:0;padding:0 0 1px;margin-left:8px;color:var(--accent);opacity:.7;cursor:pointer;border-bottom:1px dotted currentColor} .mb-btn:hover{opacity:1}
 .spin{opacity:.55}
 .tabs{display:flex;justify-content:center;gap:8px;margin:0 0 18px;flex-wrap:wrap}
 .tab{background:transparent;border:1px solid var(--border);color:var(--muted);padding:9px 20px;cursor:pointer;font-size:.82rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;transition:all .15s;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
@@ -610,11 +610,7 @@ window.EVETICK=(function(){
 
 <footer class="site-footer wrap">
   <div class="made-by">
-    <div class="mb-h">
-      <span class="mb-k">Built by</span>
-      <span class="mb-n" id="mb-name">Vaeden</span>
-      <button type="button" class="mb-btn" id="mb-copy" title="Copy the character name, ready to paste in game">Copy name</button>
-    </div>
+    <p><span class="mb-k">Built by</span> <span class="mb-n" id="mb-name">Vaeden</span><button type="button" class="mb-btn" id="mb-copy" title="Copy the character name, ready to paste in game">copy</button></p>
     <p>Free to use. If it saves you time, ISK donations are welcome — send to <strong>Vaeden</strong> in game.</p>
     <p>Ideas, requests or something broken? In-game mail or a DM to <strong>Vaeden</strong> and I will take a look.</p>
   </div>
@@ -625,7 +621,7 @@ window.EVETICK=(function(){
   var b=document.getElementById("mb-copy"); if(!b) return;
   b.addEventListener("click",function(){
     var n=(document.getElementById("mb-name")||{}).textContent||"Vaeden";
-    var done=function(ok){ b.textContent=ok?"Copied":"Press Ctrl+C"; setTimeout(function(){ b.textContent="Copy name"; },1600); };
+    var done=function(ok){ b.textContent=ok?"copied":"press Ctrl+C"; setTimeout(function(){ b.textContent="copy"; },1600); };
     if(navigator.clipboard&&navigator.clipboard.writeText){
       navigator.clipboard.writeText(n).then(function(){ done(true); },function(){ fallback(n,done); });
     } else fallback(n,done);
