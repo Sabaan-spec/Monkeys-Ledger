@@ -378,7 +378,7 @@ window.EVETICK=(function(){
 
     <div class="panel">
       <table class="materials">
-        <thead><tr><th>Material</th><th class="num">Qty / job</th><th class="num">Unit price</th><th class="num">Subtotal</th></tr></thead>
+        <thead><tr><th>Material</th><th class="num">Qty / job</th><th class="num mp-th">Unit price <span class="mp-tag">✎ click to edit</span></th><th class="num">Subtotal</th></tr></thead>
         <tbody id="mat-body"></tbody>
       </table>
     </div>
@@ -1031,7 +1031,7 @@ async function calculate(){
   document.querySelectorAll(".summary-grid .stat").forEach(flash);
   els["fee-breakdown"].textContent=`Cost breakdown — materials ${isk(matCost)} · job install fee ${isk(jobCost)} (EIV ${isk(eiv)} × ${((rates.sci+rates.facility+rates.scc)*100).toFixed(2)}%) · sales tax ${isk(salesTaxAmt)} · broker fee ${isk(brokerAmt)}.`;
   const notes=[];
-  notes.push(`Materials priced at hub ${buyStrat==="buy"?"buy orders":"sell orders"}; product at ${sellStrat==="buy"?"buy orders":"sell orders"}.`);
+  notes.push(`Materials priced at hub ${buyStrat==="buy"?"buy orders":"sell orders"}; product at ${sellStrat==="buy"?"buy orders":"sell orders"}. Click any unit price to type your own \u2014 contracts, corp stock, a quoted deal \u2014 and every total recalculates.`);
   if(anyRegionWide)notes.push("Some prices fell back to region-wide orders (no orders at the hub station).");
   if(anyMissing)notes.push("Some materials had no market orders — material cost is understated.");
   notes.push("Prices cached up to 5 min. Sales tax & broker fee depend on your skills/standings (editable above).");
@@ -10380,8 +10380,15 @@ section.panel::after{bottom:0;left:0;border-bottom:1px solid var(--accent);borde
 </script>
 <style>/* Material price override v1 */
 #mat-body td.mp-on{color:var(--warn)!important}
-#mat-body td.mp-u{cursor:pointer}
-#mat-body td.mp-u:hover{background:rgba(84,194,218,.07)}
+#mat-body td.mp-u{cursor:text;text-decoration:underline dotted rgba(132,196,218,.4);text-underline-offset:4px}
+#mat-body td.mp-u:hover{background:var(--hover);text-decoration-color:var(--accent)}
+#mat-body td.mp-u::after{content:"\270E";margin-left:7px;opacity:.3;font-size:11px;text-decoration:none;display:inline-block}
+#mat-body td.mp-u:hover::after{opacity:.95;color:var(--accent)}
+#mat-body td.mp-on::after{opacity:.9;color:var(--warn)}
+#mat-body td.mp-u:has(input)::after{content:none}
+.mp-th .mp-tag{margin-left:8px;font-size:10px;letter-spacing:.04em;text-transform:none;
+  color:var(--accent);opacity:.75;border:1px solid var(--accent-dim);border-radius:2px;padding:1px 6px;white-space:nowrap}
+@media (max-width:900px){.mp-th .mp-tag{display:none}}
 #mat-body input.mp-in{width:100%;box-sizing:border-box;background:#0a141c;border:1px solid var(--accent);color:var(--text);font-family:var(--mono);font-size:12px;padding:2px 5px;text-align:right;border-radius:2px}
 #mat-body input.mp-in:focus{outline:none}
 button.mp-reset{display:inline-block;margin:0 0 8px 0;background:transparent;border:1px solid var(--border);color:var(--warn);font-family:var(--display);font-size:11px;letter-spacing:.05em;text-transform:uppercase;padding:4px 9px;border-radius:2px;cursor:pointer}
