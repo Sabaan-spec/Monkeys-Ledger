@@ -7,11 +7,11 @@
 <meta name="description" content="Live EVE Online manufacturing cost & profit calculator. Pick an item, see material requirements priced from the in-game market via CCP's ESI API." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Saira+Semi+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#070d12;--bg-2:#0c151e;--panel:#0f1a24;--panel-2:#152431;--border:#263a47;--text:#cddae3;--muted:#7a8c99;--accent:#54c2da;--accent-2:#3aa8c4;--accent-dim:#235f70;--good:#56d0a8;--bad:#e8746b;--warn:#e3b341;--shadow:0 6px 24px rgba(0,0,0,.55);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;--display:"Chakra Petch","Segoe UI",system-ui,sans-serif;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--fs-xs:10px;--fs-s:11px;--fs-base:13px;--fs-md:15px;--fs-lg:19px;--fs-xl:22px;--accent-soft:#7fb0c8}
 *{box-sizing:border-box}
-body{margin:0;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--text);line-height:1.5;min-height:100vh;background-attachment:fixed;
+body{margin:0;font-family:"Saira Semi Condensed","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;color:var(--text);line-height:1.5;min-height:100vh;background-attachment:fixed;
 background:
   radial-gradient(1px 1px at 15% 20%,rgba(205,218,227,.45),transparent),
   radial-gradient(1px 1px at 75% 32%,rgba(205,218,227,.35),transparent),
@@ -3123,7 +3123,7 @@ function catOf(flag){ if(flag>=27&&flag<=34)return 'high'; if(flag>=19&&flag<=26
       }catch(e){ setStatus('Scan failed: '+e.message); hideProg(); }
       busy=false; $('pw-go').disabled=false; $('pw-all').disabled=false;
     }
-    function sparkline(series, up){ if(!series||series.length<2)return ''; var mn=Math.min.apply(null,series), mx=Math.max.apply(null,series); var rng=(mx-mn)||1; var w=88,h=24,n=series.length; var pts=series.map(function(v,i){ var x=(i/(n-1))*w; var y=h-2-((v-mn)/rng)*(h-4); return x.toFixed(1)+','+y.toFixed(1); }).join(' '); return '<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" style="display:block"><polyline points="'+pts+'" fill="none" stroke="'+(up?'var(--good)':'var(--bad)')+'" stroke-width="1.5"/></svg>'; }
+    function sparkline(series, up){ if(!series||series.length<2)return ''; var mn=Math.min.apply(null,series), mx=Math.max.apply(null,series); var rng=(mx-mn)||1; var w=88,h=24,n=series.length; var pts=series.map(function(v,i){ var x=(i/(n-1))*w; var y=h-2-((v-mn)/rng)*(h-4); return x.toFixed(1)+','+y.toFixed(1); }).join(' '); return '<svg width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" style="display:block"><polyline points="'+pts+'" fill="none" style="stroke:'+(up?'var(--good)':'var(--bad)')+'" stroke-width="1.5"/></svg>'; }
     function render(rows, all){
       $('pw-th-cat').hidden=!all;
       if(!rows.length){ $('pw-body').innerHTML='<tr><td colspan="9" class="muted" style="padding:12px">No buy/sell signals at these filters — try a lower “Min % from avg”.</td></tr>'; $('pw-wrap').hidden=false; return; }
@@ -6089,9 +6089,16 @@ function tagOre(){
 })();
 </script>
 
-<style>#tabs-groups,#tabs-sub{display:flex;flex-wrap:wrap;align-items:center;max-width:100%}#tabs-groups{gap:8px;justify-content:space-between;margin:0;padding-bottom:9px;border-bottom:1px solid rgba(255,255,255,.10)}#tabs-groups button.tab{flex:1 1 0;min-width:0;text-align:center;justify-content:center}#tabs-groups button.tab[data-group=acct]{flex:1.25 1 0;font-weight:700;letter-spacing:.09em;background:rgba(120,215,195,.09);color:#cdefe6}#tabs-groups button.tab[data-group=acct]:hover{background:rgba(120,215,195,.16)}#tabs-sub{gap:4px;justify-content:flex-start;margin:8px 0 14px}#tabs-sub button.subtab{background:none;border:0;border-radius:0;clip-path:none;padding:8px 15px;font-size:15px;letter-spacing:.045em;text-transform:uppercase;font-family:inherit;color:inherit;opacity:.62;cursor:pointer;border-bottom:2px solid transparent;transition:opacity .12s ease}#tabs-sub button.subtab:hover{opacity:.9}#tabs-sub button.subtab.active{opacity:1;border-bottom-color:currentColor}</style>
+<style>#tabs-groups,#tabs-sub{display:flex;flex-wrap:wrap;align-items:center;max-width:100%}#tabs-groups{gap:2px;justify-content:flex-start;margin:0;padding-bottom:0;border-bottom:1px solid rgba(255,255,255,.10)}#tabs-groups button.tab{flex:0 0 auto;min-width:0;display:inline-flex;align-items:center;gap:7px;background:none;border:0;border-radius:0;clip-path:none;padding:7px 13px;font-size:12px;font-weight:600;letter-spacing:.07em;color:var(--text);opacity:.55;border-bottom:2px solid transparent;transition:opacity .12s ease}#tabs-groups button.tab .gi{flex:0 0 auto;opacity:.85}#tabs-groups button.tab:hover{opacity:.85;color:var(--text);background:none}#tabs-groups button.tab.active{opacity:1;color:var(--accent);border-bottom-color:var(--accent);background:none}#tabs-groups button.tab[data-group=acct]{color:#9fe0cd}#tabs-groups button.tab[data-group=acct].active{color:#8fe0c0;border-bottom-color:#8fe0c0}#tabs-sub{gap:4px;justify-content:flex-start;margin:8px 0 14px}#tabs-sub button.subtab{background:none;border:0;border-radius:0;clip-path:none;padding:8px 15px;font-size:15px;letter-spacing:.045em;text-transform:uppercase;font-family:inherit;color:inherit;opacity:.62;cursor:pointer;border-bottom:2px solid transparent;transition:opacity .12s ease}#tabs-sub button.subtab:hover{opacity:.9}#tabs-sub button.subtab.active{opacity:1;border-bottom-color:currentColor}</style>
 <script>/* Tab groups v2 */
 (function(){
+  var GICON={
+    ind:'<path d="M2 13.2h12"/><path d="M3.2 13V7.6l3.4 2V7.6l3.4 2V4.4l2.8 8.6"/>',
+    mat:'<path d="M8 2.2l5 2.9v5.8L8 13.8 3 10.9V5.1z"/><path d="M3 5.1l5 2.9 5-2.9M8 8v5.8"/>',
+    acct:'<circle cx="8" cy="5.6" r="2.5"/><path d="M3.2 13.6c0-2.7 2.1-4.3 4.8-4.3s4.8 1.6 4.8 4.3"/>',
+    trade:'<path d="M2.2 11.2l3.6-3.6L8.4 10l5.4-5.4"/><path d="M10.2 4.6h3.6v3.6"/>',
+    intel:'<circle cx="8" cy="8" r="4.6"/><circle cx="8" cy="8" r="1.4"/><path d="M8 1.2v1.8M8 13v1.8M1.2 8H3M13 8h1.8"/>'
+  };
   var GROUPS=[
     {id:"ind",label:"Industry",tabs:["calc","fac","cheapsys","tree","proj","jobs","research","invent","react","muta"]},
     {id:"mat",label:"Materials",tabs:["ore","repro","pi"]},
@@ -6115,7 +6122,10 @@ function tagOre(){
       g=document.createElement("nav"); g.className="tabgrp"; g.id="tabs-groups";
       GROUPS.forEach(function(grp){
         var b=document.createElement("button");
-        b.className="tab"; b.setAttribute("data-group",grp.id); b.textContent=grp.label;
+        b.className="tab"; b.setAttribute("data-group",grp.id);
+        b.innerHTML='<svg class="gi" viewBox="0 0 16 16" width="15" height="15" fill="none" '
+          +'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
+          +(GICON[grp.id]||"")+'</svg><span>'+grp.label+'</span>';
         b.addEventListener("click",function(){
           var want=recalled(grp.id);
           if(grp.tabs.indexOf(want)<0) want=grp.tabs[0];
@@ -12054,7 +12064,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-fac .fp-bar .field label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.7}'
    +'#tab-fac .fp-acts{display:flex;gap:8px}'
    +'#tab-fac .fp-note{font-size:11px;opacity:.72;line-height:1.5;margin-top:8px;max-width:900px}'
-   +'#tab-fac table{width:100%;max-width:980px;table-layout:fixed;border-collapse:collapse}'
+   +'#tab-fac table{width:100%;table-layout:fixed;border-collapse:collapse}'
    +'#tab-fac th,#tab-fac td{padding:9px 12px;height:40px}'
    +'#tab-fac th.r,#tab-fac td.r{text-align:right}'
    +'#tab-fac tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
@@ -12453,7 +12463,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
       + (mat>0&&j.mat&&j.mat.missing?"\n\nNote: "+j.mat.missing+" material(s) had no market price and were counted as zero.":"")); }
   var CSS=''
    +'#tab-jobs .jb-bar{display:flex;gap:12px;align-items:center;margin:10px 0;flex-wrap:wrap}'
-   +'#tab-jobs table{width:100%;max-width:1200px;table-layout:fixed;border-collapse:collapse}'
+   +'#tab-jobs table{width:100%;table-layout:fixed;border-collapse:collapse}'
    +'#tab-jobs th,#tab-jobs td{padding:8px 10px;height:40px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
    +'#tab-jobs th.r,#tab-jobs td.r{text-align:right}'
    +'#tab-jobs tbody tr:nth-child(odd){background:rgba(255,255,255,.02)}'
@@ -12561,9 +12571,9 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
    +'#tab-jump .jm-sec{max-width:560px}'
    +'#tab-jump .jm-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:18px;align-items:baseline}'
    +'#tab-jump .jm-row b{font-variant-numeric:tabular-nums}'
-   +'#tab-calc .ob-col table{max-width:780px}'
-   +'#tab-calc .panel>table{max-width:1100px}'
-   +'#tab-reference table{max-width:900px}'
+   +'#tab-calc .ob-col table{max-width:none}'
+   +'#tab-calc .panel>table{max-width:none}'
+   +'#tab-reference table{max-width:none}'
    +'main.wrap{min-height:calc(100vh - 230px)}'
    +'.ex-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 2px}'
    +'.ex-chips .ex-lbl{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.6}'
