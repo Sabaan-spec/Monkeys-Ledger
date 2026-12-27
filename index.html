@@ -14250,6 +14250,104 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 })();
 
 </script>
+<style>/* Live losses rail v1 */
+@media (min-width:1500px){
+  #tab-calc{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+  #tab-calc>*{grid-column:1;min-width:0}
+  #tab-calc>#kf-rail{grid-column:2;grid-row:1/span 200;position:sticky;top:12px;display:block}
+}
+#kf-rail{display:none}
+#kf-rail .panel{padding:0;overflow:hidden}
+#kf-h{display:flex;align-items:center;gap:7px;padding:10px 12px;border-bottom:1px solid var(--border);
+  font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+#kf-dot{width:6px;height:6px;border-radius:50%;background:var(--muted);margin-left:auto}
+#kf-dot.on{background:var(--good);box-shadow:0 0 6px rgba(86,208,168,.8);animation:kfp 2.4s ease-in-out infinite}
+@keyframes kfp{0%,100%{opacity:1}50%{opacity:.35}}
+#kf-list{max-height:none}
+.kf-row{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.05);
+  padding:8px 12px;cursor:pointer;color:inherit;font:inherit;transition:background .12s}
+.kf-row:hover{background:rgba(132,196,218,.08)}
+.kf-row:last-child{border-bottom:0}
+.kf-l1{display:flex;align-items:baseline;gap:6px;font-size:12px}
+.kf-ship{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kf-isk{margin-left:auto;color:var(--bad);font-size:11px;white-space:nowrap}
+.kf-l2{display:flex;gap:6px;font-size:10px;color:var(--muted);margin-top:2px}
+.kf-age{margin-left:auto}
+.kf-empty{padding:14px 12px;font-size:11px;color:var(--muted)}
+.kf-f{padding:8px 12px;border-top:1px solid var(--border);font-size:10px;color:var(--muted);line-height:1.5}
+</style>
+<script>/* Live losses rail v1 */
+(function(){
+  var MAX=9, LIST=[], WS=null, TRY=0, OPEN=false, PAINT=null;
+  function wide(){ return window.innerWidth>=1500; }
+  function onCalc(){ var t=document.getElementById("tab-calc"); return !!t && !t.hidden && t.offsetParent!==null; }
+  function iskf(v){ v=Number(v)||0;
+    if(v>=1e9) return (v/1e9).toFixed(2)+"B"; if(v>=1e6) return (v/1e6).toFixed(1)+"M";
+    if(v>=1e3) return Math.round(v/1e3)+"K"; return String(Math.round(v)); }
+  function agef(t){ var s=Math.max(0,Math.round((Date.now()-t)/1000));
+    return s<60?(s+"s"):(s<3600?(Math.round(s/60)+"m"):(Math.round(s/3600)+"h")); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function ensure(){
+    var t=document.getElementById("tab-calc"); if(!t) return false;
+    if(document.getElementById("kf-rail")) return true;
+    var a=document.createElement("aside"); a.id="kf-rail";
+    a.innerHTML='<section class="panel"><div id="kf-h">Live losses<span id="kf-dot"><\/span><\/div>'
+      +'<div id="kf-list"><div class="kf-empty">Connecting to the kill stream\u2026<\/div><\/div>'
+      +'<div class="kf-f">Anywhere in New Eden, seconds behind. Click a row to open it on zKillboard.<\/div><\/section>';
+    t.appendChild(a);
+    a.addEventListener("click",function(ev){
+      var b=ev.target.closest?ev.target.closest(".kf-row"):null;
+      if(!b) return; var id=b.getAttribute("data-kill"); if(!id) return;
+      window.open("https://zkillboard.com/kill/"+id+"/","_blank","noopener");
+    });
+    return true;
+  }
+  function paint(){
+    var el=document.getElementById("kf-list"); if(!el) return;
+    var d=document.getElementById("kf-dot"); if(d) d.className=OPEN?"on":"";
+    if(!LIST.length){
+      var msg=OPEN?"Waiting for the next loss\u2026":"Connecting to the kill stream\u2026";
+      var want='<div class="kf-empty">'+msg+'<\/div>';
+      if(el.innerHTML!==want) el.innerHTML=want; return; }
+    var h=LIST.map(function(k){
+      return '<button type="button" class="kf-row" data-kill="'+k.id+'">'
+        +'<div class="kf-l1"><span class="kf-ship">'+esc(k.ship)+'<\/span>'
+        +'<span class="kf-isk">'+iskf(k.isk)+'<\/span><\/div>'
+        +'<div class="kf-l2"><span>'+esc(k.sys)+'<\/span><span class="kf-age">'+agef(k.t)+'<\/span><\/div>'
+        +'<\/button>';
+    }).join("");
+    if(el.innerHTML!==h) el.innerHTML=h;
+  }
+  function open(){
+    if(WS&&(WS.readyState===0||WS.readyState===1)) return;
+    try{ WS=new WebSocket("wss://ws.eve-kill.com/killmails"); }catch(e){ WS=null; return; }
+    WS.onopen=function(){ OPEN=true; TRY=0;
+      try{ WS.send(JSON.stringify({action:"subscribe",topics:["all"]})); }catch(e){} paint(); };
+    WS.onerror=function(){};
+    WS.onclose=function(){ OPEN=false; WS=null; paint();
+      if(wide()&&onCalc()){ TRY++; setTimeout(open,Math.min(30000,2500*TRY)); } };
+    WS.onmessage=function(ev){
+      var s=String(ev.data||"");
+      if(s.indexOf("\"event\":\"killmail\"")<0) return;
+      var k; try{ k=JSON.parse(s).data; }catch(e){ return; }
+      if(!k||!k.killmail_id) return;
+      LIST.unshift({id:k.killmail_id, t:Date.parse(k.killmail_time)||Date.now(),
+        ship:(k.victim&&k.victim.ship_type_name)||"Unknown ship",
+        sys:k.solar_system_name||("System "+(k.solar_system_id||"?")), isk:k.total_value||0});
+      LIST=LIST.slice(0,MAX);
+      if(PAINT) return;
+      PAINT=setTimeout(function(){ PAINT=null; paint(); },600);
+    };
+  }
+  function close(){ OPEN=false; try{ if(WS) WS.close(); }catch(e){} WS=null; }
+  setInterval(function(){
+    if(!ensure()) return;
+    if(wide()&&onCalc()){ open(); paint(); } else if(WS) close();
+  },1500);
+  setTimeout(function(){ ensure(); if(wide()&&onCalc()) open(); },1200);
+})();
+</script>
 </body>
 </html>
 
