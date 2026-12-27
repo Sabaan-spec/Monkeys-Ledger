@@ -14252,9 +14252,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 </script>
 <style>/* Live losses rail v1 */
 @media (min-width:1500px){
-  #tab-calc{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
-  #tab-calc>*{grid-column:1;min-width:0}
-  #tab-calc>#kf-rail{grid-column:2;grid-row:1/span 200;position:sticky;top:12px;display:block}
+  #tab-calc:not([hidden]){grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 296px}
+  #tab-calc>#kf-rail{grid-column:3;grid-row:1/span 200;display:block;position:sticky;top:12px;align-self:start;min-width:0}
 }
 #kf-rail{display:none}
 #kf-rail .panel{padding:0;overflow:hidden}
@@ -14278,7 +14277,7 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
 </style>
 <script>/* Live losses rail v1 */
 (function(){
-  var MAX=9, LIST=[], WS=null, TRY=0, OPEN=false, PAINT=null;
+  var MAX=9, LIST=[], WS=null, TRY=0, OPEN=false, PAINT=null, FAILS=0;
   function wide(){ return window.innerWidth>=1500; }
   function onCalc(){ var t=document.getElementById("tab-calc"); return !!t && !t.hidden && t.offsetParent!==null; }
   function iskf(v){ v=Number(v)||0;
@@ -14307,7 +14306,8 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
     var el=document.getElementById("kf-list"); if(!el) return;
     var d=document.getElementById("kf-dot"); if(d) d.className=OPEN?"on":"";
     if(!LIST.length){
-      var msg=OPEN?"Waiting for the next loss\u2026":"Connecting to the kill stream\u2026";
+      var msg=OPEN?"Waiting for the next loss\u2026"
+        :(FAILS>=2?"Kill stream unreachable \u2014 retrying.":"Connecting to the kill stream\u2026");
       var want='<div class="kf-empty">'+msg+'<\/div>';
       if(el.innerHTML!==want) el.innerHTML=want; return; }
     var h=LIST.map(function(k){
@@ -14322,10 +14322,10 @@ button.mp-reset:hover{border-color:var(--warn);color:var(--text)}
   function open(){
     if(WS&&(WS.readyState===0||WS.readyState===1)) return;
     try{ WS=new WebSocket("wss://ws.eve-kill.com/killmails"); }catch(e){ WS=null; return; }
-    WS.onopen=function(){ OPEN=true; TRY=0;
+    WS.onopen=function(){ OPEN=true; TRY=0; FAILS=0;
       try{ WS.send(JSON.stringify({action:"subscribe",topics:["all"]})); }catch(e){} paint(); };
     WS.onerror=function(){};
-    WS.onclose=function(){ OPEN=false; WS=null; paint();
+    WS.onclose=function(){ if(!OPEN) FAILS++; OPEN=false; WS=null; paint();
       if(wide()&&onCalc()){ TRY++; setTimeout(open,Math.min(30000,2500*TRY)); } };
     WS.onmessage=function(ev){
       var s=String(ev.data||"");
